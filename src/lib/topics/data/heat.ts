@@ -69,3 +69,15 @@ export async function loadRecent7dHeat(
   }
   return heat;
 }
+
+export function recent7dHeatExtra(heat: Map<string, Recent7dHeat>, subTopicId: string) {
+  const entry = heat.get(subTopicId);
+  return {
+    recent7dCompletedCount: entry?.completedCount ?? 0,
+    recent7dInProgressCount: entry?.inProgressCount ?? 0,
+    recent7dParticipants: entry?.participants ?? 0,
+    ...(typeof entry?.currentWritingCount === "number"
+      ? { currentWritingCount: entry.currentWritingCount }
+      : {}),
+  };
+}

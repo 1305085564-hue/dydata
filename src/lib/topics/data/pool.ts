@@ -8,21 +8,9 @@ import { applyScope, timeRangeStartIso } from "../domain/internal";
 import { applyDurationRangeFilter } from "./query-filters";
 import { loadScoredTopicPool } from "./pool-scored";
 import { aggregatesToHeatMap, aggregatesToSummaryMap, tryLoadTopicPoolAggregates } from "./aggregates";
-import { loadRecent7dHeat } from "./heat";
+import { loadRecent7dHeat, recent7dHeatExtra } from "./heat";
 import { loadTopicSummaries } from "./summary";
 import type { TopicSupabase } from "./types";
-
-function recent7dHeatExtra(heat: Map<string, Recent7dHeat>, subTopicId: string) {
-  const entry = heat.get(subTopicId);
-  return {
-    recent7dCompletedCount: entry?.completedCount ?? 0,
-    recent7dInProgressCount: entry?.inProgressCount ?? 0,
-    recent7dParticipants: entry?.participants ?? 0,
-    ...(typeof entry?.currentWritingCount === "number"
-      ? { currentWritingCount: entry.currentWritingCount }
-      : {}),
-  };
-}
 
 async function loadNeverWorkedTopics(
   supabase: TopicSupabase,

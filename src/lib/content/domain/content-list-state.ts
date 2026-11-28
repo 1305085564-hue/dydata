@@ -96,18 +96,6 @@ export function useContentListState(props: ContentListProps) {
     return getSecondaryFilterSummary(filters, accountMap);
   }, [filters, accountMap]);
 
-  const updateFilter = useCallback((
-    key: keyof ContentListFilterValue,
-    value: ContentListFilterValue[keyof ContentListFilterValue],
-  ) => {
-    const nextFilters = { ...filters, [key]: value };
-    setFilters(nextFilters);
-    setCurrentPage(1);
-    const nextParams = resetPageParams(writeContentListFilters(new URLSearchParams(window.location.search), nextFilters));
-    window.history.replaceState(null, "", `${window.location.pathname}${nextParams.toString() ? `?${nextParams}` : ""}`);
-    tableContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-  }, [filters]);
-
   /** 流量档位或组合条件需要一次改多个字段，沿用同一份 URL 同步与滚动复位 */
   const applyFilterPatch = useCallback((patch: Partial<ContentListFilterValue>) => {
     const nextFilters = { ...filters, ...patch };
@@ -117,6 +105,13 @@ export function useContentListState(props: ContentListProps) {
     window.history.replaceState(null, "", `${window.location.pathname}${nextParams.toString() ? `?${nextParams}` : ""}`);
     tableContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [filters]);
+
+  const updateFilter = useCallback((
+    key: keyof ContentListFilterValue,
+    value: ContentListFilterValue[keyof ContentListFilterValue],
+  ) => {
+    applyFilterPatch({ [key]: value });
+  }, [applyFilterPatch]);
 
   const toggleOnlyAnomaly = useCallback(() => {
     applyFilterPatch({ onlyAnomaly: !filters.onlyAnomaly });

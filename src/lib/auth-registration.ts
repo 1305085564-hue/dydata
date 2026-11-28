@@ -4,6 +4,8 @@ import { logApiError } from "@/lib/api-logger";
 import { sanitizeNextPath } from "@/lib/auth-password";
 import { cloudBaseEnvironmentId } from "@/lib/cloudbase/core";
 import {
+  getErrorMessage,
+  withRequestId,
   registerCloudBaseEmployee,
   rollbackCloudBaseEmployee,
   runCloudBaseRegistrationFlow,
@@ -82,18 +84,6 @@ const defaultRegisterDependencies: RegisterDependencies = {
   rollbackCloudBaseEmployee,
   createRequestId: createRegistrationRequestId,
 };
-
-function getErrorMessage(error: unknown) {
-  if (error instanceof Error) return error.message;
-  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
-    return error.message;
-  }
-  return String(error);
-}
-
-function withRequestId(message: string, requestId: string) {
-  return `${message}（编号 ${requestId}）`;
-}
 
 function recordFailure(
   logError: RegisterDependencies["logError"],

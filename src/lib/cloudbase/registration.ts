@@ -51,7 +51,7 @@ function readRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-function getErrorMessage(error: unknown) {
+export function getErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
     return error.message;
@@ -59,7 +59,7 @@ function getErrorMessage(error: unknown) {
   return String(error);
 }
 
-function withRequestId(message: string, requestId: string) {
+export function withRequestId(message: string, requestId: string) {
   return `${message}（编号 ${requestId}）`;
 }
 

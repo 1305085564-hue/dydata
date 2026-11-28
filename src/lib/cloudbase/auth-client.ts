@@ -30,6 +30,18 @@ function unsupported(name: string) {
   return { data: null, error: { message: `CloudBase 暂不支持 ${name}`, code: "unsupported_operation" } };
 }
 
+function createUnsupportedAuthMethods() {
+  return {
+    // CloudBase 员工注册统一由服务端 registerUser -> registerCloudBaseEmployee 单事务入口处理。
+    async signUp() { return unsupported("注册"); },
+    async exchangeCodeForSession() { return unsupported("邮件链接登录"); },
+    async verifyOtp() { return unsupported("验证码登录"); },
+    async resetPasswordForEmail() { return unsupported("找回密码"); },
+    async updateUser() { return unsupported("修改账号"); },
+    async onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } }, error: { message: "CloudBase 不支持客户端会话事件订阅", code: "unsupported_operation" } }; },
+  };
+}
+
 export function createCloudBaseServerAuth(cookieStore: CookieStore, keepLoggedIn: boolean) {
   const readSession = () => parseCloudBaseSession(cookieStore.get(CLOUD_BASE_SESSION_COOKIE)?.value);
   const writeSession = (session: CloudBaseSession) => cookieStore.set(
@@ -95,13 +107,7 @@ export function createCloudBaseServerAuth(cookieStore: CookieStore, keepLoggedIn
         return { data: { user: null, session: null }, error: authError(error) };
       }
     },
-    // CloudBase 员工注册统一由服务端 registerUser -> registerCloudBaseEmployee 单事务入口处理。
-    async signUp() { return unsupported("注册"); },
-    async exchangeCodeForSession() { return unsupported("邮件链接登录"); },
-    async verifyOtp() { return unsupported("验证码登录"); },
-    async resetPasswordForEmail() { return unsupported("找回密码"); },
-    async updateUser() { return unsupported("修改账号"); },
-    async onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } }, error: { message: "CloudBase 不支持客户端会话事件订阅", code: "unsupported_operation" } }; },
+    ...createUnsupportedAuthMethods(),
   };
 }
 
@@ -146,12 +152,6 @@ export function createCloudBaseBrowserAuth() {
     async getSession() {
       return { data: { session: null }, error: { message: "CloudBase token 不通过浏览器会话接口暴露", code: "session_hidden" } };
     },
-    // CloudBase 员工注册统一由服务端 registerUser -> registerCloudBaseEmployee 单事务入口处理。
-    async signUp() { return unsupported("注册"); },
-    async exchangeCodeForSession() { return unsupported("邮件链接登录"); },
-    async verifyOtp() { return unsupported("验证码登录"); },
-    async resetPasswordForEmail() { return unsupported("找回密码"); },
-    async updateUser() { return unsupported("修改账号"); },
-    async onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } }, error: { message: "CloudBase 不支持客户端会话事件订阅", code: "unsupported_operation" } }; },
+    ...createUnsupportedAuthMethods(),
   };
 }

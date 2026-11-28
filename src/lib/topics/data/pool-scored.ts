@@ -8,7 +8,7 @@ import { buildTopicPoolItem } from "../domain/pool";
 import type { ApiResult, Recent7dHeat, TopicPoolQueryOptions } from "../domain";
 import { applyDurationRangeFilter } from "./query-filters";
 import { aggregatesToHeatMap, aggregatesToSummaryMap, tryLoadTopicPoolAggregates } from "./aggregates";
-import { loadRecent7dHeat } from "./heat";
+import { loadRecent7dHeat, recent7dHeatExtra } from "./heat";
 import { summarizeScopedWorksBySubTopic } from "./summary";
 import type { TopicSupabase } from "./types";
 
@@ -37,18 +37,6 @@ function calcTimeScore(daysSinceLastWork: number, mode: ScoreMode) {
 
 function calcTopicScore(avgPlayCount: number | null, daysSinceLastWork: number, mode: ScoreMode) {
   return calcFlowScore(avgPlayCount) + calcTimeScore(daysSinceLastWork, mode);
-}
-
-function recent7dHeatExtra(heat: Map<string, Recent7dHeat>, subTopicId: string) {
-  const entry = heat.get(subTopicId);
-  return {
-    recent7dCompletedCount: entry?.completedCount ?? 0,
-    recent7dInProgressCount: entry?.inProgressCount ?? 0,
-    recent7dParticipants: entry?.participants ?? 0,
-    ...(typeof entry?.currentWritingCount === "number"
-      ? { currentWritingCount: entry.currentWritingCount }
-      : {}),
-  };
 }
 
 export async function loadScoredTopicPool(

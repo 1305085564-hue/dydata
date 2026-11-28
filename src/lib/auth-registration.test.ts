@@ -261,3 +261,23 @@ test("R10 团队查询异常：返回带请求编号的中文提示并记录服�
   assert.match(JSON.stringify(calls.logs[0]), /team-options/);
   assert.match(JSON.stringify(calls.logs[0]), /teams query timeout/);
 });
+
+test("注册入口的团队查询抛出对象时保留错误编号和日志的原始原因", async () => {
+  const { calls, deps } = cloudBaseDependencies({
+    createRequestId: () => "req-teams-format",
+    getTeamOptions: async () => { throw { message: "team cache unavailable" }; },
+  });
+  const result = await registerUser(
+    { error: null },
+    form({ name: "小陈", email: "new@example.com", password: "secret123", teamId: "t1" }),
+    deps,
+  );
+  assert.deepEqual(result, { error: "团队列表加载失败，请稍后重试或联系管理员（编号 req-teams-format）" });
+  assert.deepEqual(calls.logs, [["Registration failed", {
+    requestId: "req-teams-format",
+    stage: "team-options",
+    outcome: "team_options_failed",
+    cause: "team cache unavailable",
+  }]]);
+  assert.equal(calls.registerInput, null);
+});

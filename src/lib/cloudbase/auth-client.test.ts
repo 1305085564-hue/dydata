@@ -117,3 +117,35 @@ test("successful refresh remains authenticated when a read-only cookie store can
     assert.equal(userCalls, 1);
   } finally { globalThis.fetch = oldFetch; }
 });
+
+test("浏览器和服务端返回相同的兼容方法错误和可安全取消的订阅", async (t) => {
+  t.mock.method(globalThis, "fetch", () => assert.fail("兼容方法不发送请求"));
+  const adapters = [
+    createCloudBaseBrowserAuth(),
+    createCloudBaseServerAuth({
+      get: () => assert.fail("兼容方法不读 Cookie"),
+      set: () => assert.fail("兼容方法不写 Cookie"),
+    }, false),
+  ];
+  const unsupportedMethods = [
+    ["signUp", "注册"],
+    ["exchangeCodeForSession", "邮件链接登录"],
+    ["verifyOtp", "验证码登录"],
+    ["resetPasswordForEmail", "找回密码"],
+    ["updateUser", "修改账号"],
+  ] as const;
+
+  for (const adapter of adapters) {
+    for (const [method, label] of unsupportedMethods) {
+      assert.deepEqual(await adapter[method](), {
+        data: null,
+        error: { message: `CloudBase 暂不支持 ${label}`, code: "unsupported_operation" },
+      });
+    }
+    const { data, error } = await adapter.onAuthStateChange();
+    assert.deepEqual(error, { message: "CloudBase 不支持客户端会话事件订阅", code: "unsupported_operation" });
+    assert.deepEqual(Object.keys(data), ["subscription"]);
+    assert.deepEqual(Object.keys(data.subscription), ["unsubscribe"]);
+    assert.equal(data.subscription.unsubscribe(), undefined);
+  }
+});

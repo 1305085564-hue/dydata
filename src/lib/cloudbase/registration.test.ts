@@ -8,6 +8,7 @@ import { createCloudBaseBrowserAuth } from "./auth-client";
 import {
   registerCloudBaseEmployee,
   rollbackCloudBaseEmployee,
+  runCloudBaseRegistrationFlow,
   type CloudBaseRegistrationRpcClient,
 } from "./registration";
 
@@ -466,4 +467,29 @@ test("SQL 真实字段长度边界：64 字符邮箱通过，65 字符邮箱/项
   } finally {
     await db.close();
   }
+});
+
+test("CloudBase 注册自检抛出字符串时保留错误编号和失败记录", async () => {
+  const failures: unknown[] = [];
+  const result = await runCloudBaseRegistrationFlow({
+    name: "小陈",
+    email: "new@example.com",
+    password: "secret123",
+    teamId: TEAM_ID,
+    requestId: "req-self-check-format",
+    createAdminClient: () => ({ rpc: async () => assert.fail("使用注入的注册与回滚边界") }),
+    createServerClient: async () => { throw "login service unavailable"; },
+    getCloudBaseProject: () => PROJECT_ID,
+    registerEmployee: async () => ({ ok: true, userId: "new-user", email: "new@example.com" }),
+    rollbackEmployee: async () => ({ ok: true }),
+    recordFailure: (entry) => failures.push(entry),
+  });
+  assert.deepEqual(result, { ok: false, error: "注册失败，请联系管理员（编号 req-self-check-format）" });
+  assert.deepEqual(failures, [{
+    requestId: "req-self-check-format",
+    stage: "cloudbase-login-self-check",
+    outcome: "self_check_failed",
+    userId: "new-user",
+    cause: "login service unavailable",
+  }]);
 });
