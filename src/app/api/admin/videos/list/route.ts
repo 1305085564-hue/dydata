@@ -8,6 +8,7 @@ import { buildPermissionContextForActor } from "@/lib/current-permission-context
 import { loadAdminVideosFullData } from "@/lib/loaders/admin-videos-page";
 import { getTeamOptions } from "@/lib/teams";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { formatServerTiming } from "@/lib/perf";
 
 function parseView(request: NextRequest) {
   const view = request.nextUrl.searchParams.get("view") ?? "pending";
@@ -21,10 +22,6 @@ function parseMode(request: NextRequest) {
 
 function nowMs() {
   return performance.now();
-}
-
-function formatServerTiming(parts: Array<{ name: string; duration: number }>) {
-  return parts.map((part) => `${part.name};dur=${part.duration.toFixed(1)}`).join(", ");
 }
 
 export async function buildAdminVideosListResponse(

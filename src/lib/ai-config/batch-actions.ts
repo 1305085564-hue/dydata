@@ -1,4 +1,5 @@
 import { runAiConfigWrite } from "./atomic-write";
+import { mapWithConcurrency } from "./model-tests";
 import { buildAiKeyPatch } from "@/lib/ai-config/key-patch";
 import { discoverModelIds, syncModelsForKey } from "@/lib/ai-config/sync-models";
 import { getModelDisplayName } from "@/lib/ai/model-families";
@@ -158,21 +159,6 @@ export async function handleCreateKey(supabase: AiConfigSupabase, data: Record<s
     })),
     p_protocol: protocol,
   });
-}
-
-async function mapWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>) {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const runWorker = async () => {
-    while (true) {
-      const index = nextIndex;
-      nextIndex += 1;
-      if (index >= items.length) return;
-      results[index] = await worker(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, Math.max(items.length, 1)) }, () => runWorker()));
-  return results;
 }
 
 export async function handleSyncAllKeys(supabase: AiConfigSupabase) {

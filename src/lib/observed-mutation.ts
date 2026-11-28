@@ -125,9 +125,7 @@ export async function observeMutation(
     },
   };
 
-  try {
-    const response = await handler(observation);
-    const outcome = resolveOutcome(response.status);
+  const logOutcome = (outcome: MutationOutcome, response?: Response) => {
     const detail = buildStageDetail(stages, outcome, release, extraDetail);
     const durationMs = Math.max(0, (deps.now?.() ?? Date.now()) - startedAt);
 
@@ -135,11 +133,19 @@ export async function observeMutation(
       requestId,
       route,
       method: DEFAULT_METHOD,
-      status: response.status,
+      ...(response ? { status: response.status } : {}),
       durationMs,
       outcome,
       detail,
     }));
+
+    return detail;
+  };
+
+  try {
+    const response = await handler(observation);
+    const outcome = resolveOutcome(response.status);
+    const detail = logOutcome(outcome, response);
 
     if (outcome === "failed") {
       safeCall(() => capture(new Error("mutation_failed"), {
@@ -153,16 +159,7 @@ export async function observeMutation(
     return appendRequestIdHeader(response, requestId);
   } catch (error) {
     const outcome: MutationOutcome = "thrown";
-    const detail = buildStageDetail(stages, outcome, release, extraDetail);
-    const durationMs = Math.max(0, (deps.now?.() ?? Date.now()) - startedAt);
-    safeCall(() => log({
-      requestId,
-      route,
-      method: DEFAULT_METHOD,
-      durationMs,
-      outcome,
-      detail,
-    }));
+    const detail = logOutcome(outcome);
     safeCall(() => capture(
       error instanceof Error ? error : new Error("mutation_thrown"),
       {

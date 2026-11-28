@@ -10,3 +10,7 @@ export async function measureAsync<T>(label: string, task: () => PromiseLike<T>)
     }
   }
 }
+
+export function formatServerTiming(parts: Array<{ name: string; duration: number }>) {
+  return parts.map((part) => `${part.name};dur=${part.duration.toFixed(1)}`).join(", ");
+}

@@ -9,6 +9,7 @@ import { buildPermissionContextForActor } from "@/lib/current-permission-context
 import { loadAdminContentListData, type AdminContentPageData } from "@/lib/loaders/admin-content-page";
 import { getTeamOptions } from "@/lib/teams";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { formatServerTiming } from "@/lib/perf";
 import { createRequestContext } from "@/lib/request-context";
 import { observeRequest } from "@/lib/observability";
 import { resolveVideoReviewReadOnlyScope } from "@/lib/data-access-scope";
@@ -26,10 +27,6 @@ function parseFresh(request: NextRequest) {
 
 function nowMs() {
   return performance.now();
-}
-
-function formatServerTiming(parts: Array<{ name: string; duration: number }>) {
-  return parts.map((part) => `${part.name};dur=${part.duration.toFixed(1)}`).join(", ");
 }
 
 export async function buildAdminContentListResponse(

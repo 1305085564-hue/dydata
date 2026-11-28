@@ -177,6 +177,28 @@ export function ModelFamilyCard({
     await onSwapOrder(family.modelId, keyModelId, target.keyModelId);
   };
 
+  const renderChannelRow = (channel: AvailabilityChannel) => {
+    const canMoveUp = findMoveTarget(sortedChannels, channel.keyModelId, -1) !== null;
+    const canMoveDown = findMoveTarget(sortedChannels, channel.keyModelId, 1) !== null;
+
+    return (
+      <ModelChannelRow
+        key={channel.keyModelId}
+        channel={channel}
+        modelId={family.modelId}
+        canMoveUp={canMoveUp}
+        canMoveDown={canMoveDown}
+        onMoveUp={() => handleMoveOrder(channel.keyModelId, "up")}
+        onMoveDown={() => handleMoveOrder(channel.keyModelId, "down")}
+        onToggleEnabled={onToggleSupply}
+        onTest={onTestSupply}
+        onDeleteSupply={onDeleteSupply}
+        failureDiagnostic={diagnosticMap[channel.keyModelId]}
+        isTesting={testingKeyModelId === channel.keyModelId}
+      />
+    );
+  };
+
   return (
     <div
       {...{ [MODEL_CARD_ATTR]: family.modelId }}
@@ -380,27 +402,7 @@ export function ModelFamilyCard({
         ) : (
           <div className="border-t border-[#E2E2DF]/60 divide-y divide-[#E2E2DF]/60">
             {/* 1. 主列表：能用 / 歇着 / 需要你处理 */}
-            {mainChannels.map((channel) => {
-              const canMoveUp = findMoveTarget(sortedChannels, channel.keyModelId, -1) !== null;
-              const canMoveDown = findMoveTarget(sortedChannels, channel.keyModelId, 1) !== null;
-
-              return (
-                <ModelChannelRow
-                  key={channel.keyModelId}
-                  channel={channel}
-                  modelId={family.modelId}
-                  canMoveUp={canMoveUp}
-                  canMoveDown={canMoveDown}
-                  onMoveUp={() => handleMoveOrder(channel.keyModelId, "up")}
-                  onMoveDown={() => handleMoveOrder(channel.keyModelId, "down")}
-                  onToggleEnabled={onToggleSupply}
-                  onTest={onTestSupply}
-                  onDeleteSupply={onDeleteSupply}
-                  failureDiagnostic={diagnosticMap[channel.keyModelId]}
-                  isTesting={testingKeyModelId === channel.keyModelId}
-                />
-              );
-            })}
+            {mainChannels.map(renderChannelRow)}
 
             {/* 2. 已停用供应折叠区（只有已停用可以折叠） */}
             {disabledChannels.length > 0 && (
@@ -420,27 +422,7 @@ export function ModelFamilyCard({
 
                 {isShowDisabled && (
                   <div className="border-t border-[#E2E2DF]/60 divide-y divide-[#E2E2DF]/60">
-                    {disabledChannels.map((channel) => {
-                      const canMoveUp = findMoveTarget(sortedChannels, channel.keyModelId, -1) !== null;
-                      const canMoveDown = findMoveTarget(sortedChannels, channel.keyModelId, 1) !== null;
-
-                      return (
-                        <ModelChannelRow
-                          key={channel.keyModelId}
-                          channel={channel}
-                          modelId={family.modelId}
-                          canMoveUp={canMoveUp}
-                          canMoveDown={canMoveDown}
-                          onMoveUp={() => handleMoveOrder(channel.keyModelId, "up")}
-                          onMoveDown={() => handleMoveOrder(channel.keyModelId, "down")}
-                          onToggleEnabled={onToggleSupply}
-                                  onTest={onTestSupply}
-                          onDeleteSupply={onDeleteSupply}
-                          failureDiagnostic={diagnosticMap[channel.keyModelId]}
-                          isTesting={testingKeyModelId === channel.keyModelId}
-                        />
-                      );
-                    })}
+                    {disabledChannels.map(renderChannelRow)}
                   </div>
                 )}
               </div>

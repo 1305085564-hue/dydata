@@ -9,6 +9,7 @@ import {
   type MetricKey,
   type SegmentHint,
 } from "./content-attribution-map";
+import type { MetricRow as SnapshotRow } from "./content-comparison-reference";
 
 export type AttributionTone = "good" | "warn" | "bad" | "missing";
 
@@ -67,20 +68,6 @@ export interface MultiRefAttributionResult {
   findings: AttributionFinding[];
   missing: MetricKey[];
 }
-
-type SnapshotRow = {
-  play_count: number | null;
-  bounce_rate_2s: number | null;
-  completion_rate_5s: number | null;
-  completion_rate: number | null;
-  avg_play_duration: number | null;
-  avg_play_ratio: number | null;
-  follower_gain: number | null;
-  likes: number | null;
-  comments: number | null;
-  shares: number | null;
-  favorites: number | null;
-};
 
 function getMetricValue(snapshot: SnapshotRow, metric: MetricKey): number | null {
   return snapshot[metric as keyof SnapshotRow] ?? null;
