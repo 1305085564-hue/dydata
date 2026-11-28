@@ -9,6 +9,7 @@ import {
 import { toStringErrorResponse } from "@/lib/errors";
 import { type MutationObservation } from "@/lib/observed-mutation";
 import { appendObservedMutationResult, observeMutationRequest } from "@/lib/observed-mutation-result";
+import { mutationFields, mutationResponse } from "../mutation-response";
 
 type FeishuUrlRouteDeps = {
   requireActor?: typeof requireAdminActor;
@@ -17,58 +18,6 @@ type FeishuUrlRouteDeps = {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-type SideEffectStatus = "succeeded" | "failed" | "skipped";
-
-function statusBoolean(status: SideEffectStatus) {
-  return status === "succeeded" ? true : status === "failed" ? false : null;
-}
-
-function mutationFields(input: {
-  businessSucceeded: boolean;
-  auditStatus?: SideEffectStatus;
-  employeeNotificationStatus?: SideEffectStatus;
-  todoStatus?: SideEffectStatus;
-  compensationRequired?: boolean;
-}) {
-  const auditStatus = input.auditStatus ?? "skipped";
-  const employeeNotificationStatus = input.employeeNotificationStatus ?? "skipped";
-  const todoStatus = input.todoStatus ?? "skipped";
-  const compensationRequired = input.compensationRequired
-    ?? [auditStatus, employeeNotificationStatus, todoStatus].includes("failed");
-  return {
-    businessSucceeded: input.businessSucceeded,
-    auditSucceeded: statusBoolean(auditStatus),
-    notificationSucceeded: statusBoolean(employeeNotificationStatus),
-    todoMarked: statusBoolean(todoStatus),
-    compensationRequired,
-    auditStatus,
-    employeeNotificationStatus,
-    todoStatus,
-    employeeNotificationSucceeded: statusBoolean(employeeNotificationStatus),
-    notificationMarked: statusBoolean(todoStatus),
-  };
-}
-
-function mutationResponse(
-  body: Record<string, unknown>,
-  status: number,
-  observation: MutationObservation | undefined,
-  input: Parameters<typeof mutationFields>[0] & { businessStatus?: string | null; events?: string[] },
-) {
-  const fields = mutationFields(input);
-  const permissionChecked = status !== 401 && status !== 403;
-  observation?.setDetail?.({
-    ...fields,
-    permissionChecked,
-    businessStatus: input.businessStatus ?? null,
-    events: input.events ?? [],
-  });
-  return NextResponse.json(
-    { ...body, ...fields, permissionChecked, businessStatus: input.businessStatus ?? null, events: input.events ?? [] },
-    { status },
-  );
-}
 
 export async function GET() {
   const auth = await requireAdminActor({ requiredPermission: "manage_system" });
