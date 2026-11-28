@@ -19,6 +19,35 @@ export function injectPublicBuildArgs(dockerfile, env) {
   });
 }
 
+export function removeBackedUpEnvKeys(repo, env, keys, backupPath) {
+  if (!keys.length || new Set(keys).size !== keys.length || keys.some(key => !/^[A-Z][A-Z0-9_]*$/.test(key))
+    || !backupPath || !path.isAbsolute(backupPath)) {
+    throw new Error('清理线上设置须指定互不重复的变量名及备份文件绝对路径');
+  }
+  const { unusedOnline } = assertOnlineEnvReady(repo, Object.keys(env));
+  for (const key of keys) {
+    if (!unusedOnline.includes(key)) throw new Error(`变量未在线上配置，或仍登记在环境变量清单中：${key}`);
+  }
+  const backupStat = statSync(backupPath);
+  if (!backupStat.isFile() || (backupStat.mode & 0o777) !== 0o600) {
+    throw new Error('设置备份须为权限 600 的文件');
+  }
+  let backup;
+  try {
+    backup = JSON.parse(readFileSync(backupPath, 'utf8'));
+  } catch {
+    throw new Error('无法读取设置备份');
+  }
+  for (const key of keys) {
+    if (!backup || !Object.hasOwn(backup, key) || backup[key] !== env[key]) {
+      throw new Error(`设置备份缺少指定变量，或当前线上配置已变化：${key}`);
+    }
+  }
+  const updatedEnv = { ...env };
+  for (const key of keys) delete updatedEnv[key];
+  return updatedEnv;
+}
+
 export function prepareDeployment(repo, env) {
   const git = (...args) => execFileSync('git', args, { cwd: repo, maxBuffer: 100 * 1024 * 1024 });
   if (git('status', '--porcelain').length) throw new Error('先提交本轮改动，再从干净 main 发版');
@@ -59,7 +88,12 @@ async function main() {
   const manager = await factory({ cloudBaseOptions: { envId, region: 'ap-shanghai' } });
   const service = manager.environmentManager.currentEnv.cloudRunService;
   const detail = await service.detail({ serverName: 'dydata' });
-  const env = JSON.parse(detail.ServerConfig.EnvParams);
+  const currentEnv = JSON.parse(detail.ServerConfig.EnvParams);
+  const removeKeys = process.env.DYDATA_RELEASE_REMOVE_ENV;
+  const backupPath = process.env.DYDATA_RELEASE_ENV_BACKUP;
+  const env = removeKeys !== undefined || backupPath !== undefined
+    ? removeBackedUpEnvKeys(root, currentEnv, removeKeys?.split(',') ?? [], backupPath)
+    : currentEnv;
   const prepared = prepareDeployment(root, env);
   try {
     const build = await service.tcbService.request('DescribeCloudBaseBuildService', { EnvId: envId, ServiceName: 'dydata' });

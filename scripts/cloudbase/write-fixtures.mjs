@@ -130,7 +130,7 @@ export function buildWriteFixtures() {
     }, { label: marker('ai_provider_keys', 'updated') }),
     byId('ai_provider_key_models', { key_id: id('ai_provider_keys'), model_id: marker('ai_provider_key_models'), display_name: marker('ai_provider_key_models', 'display'), is_enabled: false }, { display_name: marker('ai_provider_key_models', 'updated') }),
     byId('ai_feature_config', { feature_key: marker('ai_feature_config'), label: marker('ai_feature_config', 'label'), is_enabled: false, lifecycle_state: 'archived' }, { system_prompt: marker('ai_feature_config', 'updated') }),
-    byId('ai_feature_bindings', { feature_key: marker('ai_feature_bindings'), label: marker('ai_feature_bindings', 'label'), provider_key_model_id: id('ai_provider_key_models'), is_enabled: false, lifecycle_state: 'archived' }, { system_prompt: marker('ai_feature_bindings', 'updated') }),
+    byId('ai_feature_bindings', { feature_key: marker('ai_feature_bindings'), label: marker('ai_feature_bindings', 'label'), is_enabled: false, lifecycle_state: 'archived' }, { system_prompt: marker('ai_feature_bindings', 'updated') }),
     byId('ai_feature_config_archives', {
       feature_key: marker('ai_feature_config_archives'), source_table: 'ai_feature_config',
       snapshot: { fixture: true }, archived_reason: marker('ai_feature_config_archives', 'reason'),

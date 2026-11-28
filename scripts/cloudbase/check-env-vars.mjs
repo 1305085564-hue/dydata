@@ -86,7 +86,7 @@ export function formatReconcileReport(result) {
     lines.push(`线上配了但代码不读（共 ${result.unusedOnline.length} 项，仅列变量名，不含值）：`);
     for (const key of result.unusedOnline) lines.push(`  - ${key}`);
   } else {
-    lines.push("线上配了但代码不读：无");
+    lines.push("线上配了但代码不读：0 项");
   }
   return lines.join("\n");
 }
