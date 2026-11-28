@@ -9,11 +9,11 @@ import { planMoves } from "./archive-old-logs.mjs";
 
 const today = new Date(2026, 10, 20);
 
-test("planMoves：只挑 14 天以前的日志，按月归位，补充文件一起走", () => {
-  const moves = planMoves(["2026-11-06.md", "2026-11-05.md", "2026-10-03-补充.md", "README.md"], today);
+test("planMoves：只挑 30 天以前的日志，按月归位，补充文件一起走", () => {
+  const moves = planMoves(["2026-10-21.md", "2026-10-20.md", "2026-09-03-补充.md", "README.md"], today);
   assert.deepEqual(moves, [
-    ["日志/2026-11-05.md", "docs/archive/日志/2026-11/2026-11-05.md"],
-    ["日志/2026-10-03-补充.md", "docs/archive/日志/2026-10/2026-10-03-补充.md"],
+    ["日志/2026-10-20.md", "docs/archive/日志/2026-10/2026-10-20.md"],
+    ["日志/2026-09-03-补充.md", "docs/archive/日志/2026-09/2026-09-03-补充.md"],
   ]);
 });
 

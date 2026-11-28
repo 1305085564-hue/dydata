@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // 文档体量检查（推送前第 5 项与可维护性门禁一起跑）：
 //  1) 行数：超过上限只提醒（退出码 0）；超过上限 1.5 倍才拦。上限表见 docs/reference/设计与决策.md「行数上限」。
-//  2) 日志：`日志/` 里出现超过 45 天的文件就拦，修复方法 `npm run logs:archive`。
+//  2) 日志：`日志/` 里出现超过 75 天的文件就拦（日志留 30 天、每 30 天整理一次，再留 15 天余量），修复方法 `npm run logs:archive`。
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HARD_FACTOR = 1.5;
-export const LOG_MAX_AGE_DAYS = 45;
+export const LOG_MAX_AGE_DAYS = 75;
 
 const BIG = 300;
 const MID = 200;

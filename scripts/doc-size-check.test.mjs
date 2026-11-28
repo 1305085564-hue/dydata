@@ -32,10 +32,10 @@ test("countLines 不把末尾换行算成一行", () => {
   assert.equal(countLines(""), 0);
 });
 
-test("日志：45 天内放行，更早的拦下，补充文件同样处理", () => {
-  const files = ["日志/2026-11-06.md", "日志/2026-10-05.md", "日志/2026-10-03-补充.md"];
+test("日志：75 天内放行，更早的拦下，补充文件同样处理", () => {
+  const files = ["日志/2026-11-06.md", "日志/2026-09-05.md", "日志/2026-09-03-补充.md"];
   const result = checkDocs({ files, readText: () => "", today });
   assert.equal(result.blocks.length, 2);
   assert.ok(result.blocks.every((item) => item.includes("logs:archive")));
-  assert.equal(checkDocs({ files: ["日志/2026-10-06.md"], readText: () => "", today }).blocks.length, 0);
+  assert.equal(checkDocs({ files: ["日志/2026-09-06.md"], readText: () => "", today }).blocks.length, 0);
 });

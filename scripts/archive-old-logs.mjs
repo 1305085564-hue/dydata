@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// 日志归档：`日志/` 只留最近 14 天，更早的按月移入 `docs/archive/日志/YYYY-MM/`。
+// 日志归档：`日志/` 只留最近 30 天，更早的按月移入 `docs/archive/日志/YYYY-MM/`。
 // 幂等：已归档的不重复移动；移动时重算文件内相对链接，并改写其他文档里指向它们的链接与路径。
 // 用法：npm run logs:archive（可加 --dry-run 只列清单）
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export const KEEP_DAYS = 14;
+export const KEEP_DAYS = 30;
 const LOG_FILE = /^(\d{4})-(\d{2})-(\d{2})[^/]*\.md$/;
 
 export function planMoves(names, today, keepDays = KEEP_DAYS) {
@@ -47,7 +47,7 @@ function main() {
   const names = existsSync("日志") ? execFileSync("ls", ["日志"], { encoding: "utf8" }).split("\n").filter(Boolean) : [];
   const moves = planMoves(names, new Date());
   if (!moves.length) {
-    console.log("logs:archive 没有需要归档的日志（14 天内的都留着）。");
+    console.log("logs:archive 没有需要归档的日志（30 天内的都留着）。");
     return;
   }
   console.log(`logs:archive ${dryRun ? "将归档" : "归档"} ${moves.length} 个文件（${moves[0][0]} … ${moves[moves.length - 1][0]}）`);
