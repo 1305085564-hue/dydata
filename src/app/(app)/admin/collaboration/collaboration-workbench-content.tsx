@@ -12,6 +12,7 @@ import { TalentTab } from "./talent-tab";
 import { WorkGroupListTab } from "./work-group-list-tab";
 import { WorkGroupDetailView } from "./work-group-detail-view";
 import { WorkGroupManageDrawer } from "./work-group-manage-drawer";
+import type { WorkGroupDirectoryModel } from "./work-group-directory";
 import type { CollaborationDiagnosisDetail } from "@/components/admin/collaboration-work-review-link";
 import type { EvaluationStandards } from "@/lib/evaluation-standards";
 import type { OperatorRow, StaffRow, TalentRow, WriterCandidateRow, WorkGroupViews, WorkGroupRow, WorkGroupRosterMember } from "@/lib/collaboration/types";
@@ -51,7 +52,7 @@ interface CollaborationWorkbenchContentProps {
   year: number; month: number; view: "roles" | "teams"; tab: TabKey; sortKey?: string | null; sortDir?: CollaborationSortDir; onSortChange?: (next: { sortKey: string; sortOrder: CollaborationSortDir }) => void;
   activeGroupDetail: WorkGroupViews["details"][number] | null | undefined; groupIdNotFound: boolean; resolvedWorkGroupViews?: WorkGroupViews;
   canManageWorkGroups: boolean; canManageVideos: boolean; currentRawGroups: WorkGroupRow[]; currentRoster: WorkGroupRosterMember[]; actorTeamId: string | null; evaluationStandards: EvaluationStandards;
-  manageDrawerOpen: boolean; manageDrawerFocusGroupId: string | null; selectedPersonId: string | null; personRole: TabKey; personCardRefreshKey: number; isLoadingTab: boolean; personContext: CollaborationPersonContext; onRefreshData: () => void;
+  manageDrawerOpen: boolean; manageDrawerFocusGroupId: string | null; selectedPersonId: string | null; personRole: TabKey; getPersonRole: (userId: string) => TabKey; workGroupDirectory: WorkGroupDirectoryModel; personCardRefreshKey: number; isLoadingTab: boolean; personContext: CollaborationPersonContext; onRefreshData: () => void; onRefreshTeamsData: () => Promise<void> | void;
   diagnosisDetail: CollaborationDiagnosisDetail | null; openingReportId: string | null; leaderboardDialogOpen: boolean; rulesEntry?: ReactNode;
   talents: TalentRow[]; operators: OperatorRow[]; writerStaff: StaffRow[]; editorStaff: StaffRow[]; writerCandidates: WriterCandidateRow[]; isOwnerOrTeamAdmin: boolean; currentUserId?: string | null; restrictToSelf?: boolean; loadFailed: boolean;
   onBackToGroupList: () => void; onOpenManageDrawer: (groupId: string | null) => void; onSelectGroup: (id: string) => void; onSelectPerson: (id: string | null) => void;
@@ -60,7 +61,7 @@ interface CollaborationWorkbenchContentProps {
 }
 
 export function CollaborationWorkbenchContent({
-  year, month, view, tab, sortKey = null, sortDir = "desc", onSortChange, activeGroupDetail, groupIdNotFound, resolvedWorkGroupViews, canManageWorkGroups, canManageVideos, currentRawGroups, currentRoster, actorTeamId, evaluationStandards, manageDrawerOpen, manageDrawerFocusGroupId, selectedPersonId, personRole, personCardRefreshKey, diagnosisDetail, leaderboardDialogOpen, rulesEntry, talents, operators, writerStaff, editorStaff, writerCandidates, isOwnerOrTeamAdmin, currentUserId = null, restrictToSelf = false, loadFailed, isLoadingTab, personContext, onRefreshData, onBackToGroupList, onOpenManageDrawer, onSelectGroup, onSelectPerson, onLeaderboardChange, onCloseDiagnosis, onLifecycleChanged, onCloseManageDrawer, onGroupsChange, onRosterChange,
+  year, month, view, tab, sortKey = null, sortDir = "desc", onSortChange, activeGroupDetail, groupIdNotFound, resolvedWorkGroupViews, canManageWorkGroups, canManageVideos, currentRawGroups, currentRoster, actorTeamId, evaluationStandards, manageDrawerOpen, manageDrawerFocusGroupId, selectedPersonId, personRole, getPersonRole, workGroupDirectory, personCardRefreshKey, diagnosisDetail, leaderboardDialogOpen, rulesEntry, talents, operators, writerStaff, editorStaff, writerCandidates, isOwnerOrTeamAdmin, currentUserId = null, restrictToSelf = false, loadFailed, isLoadingTab, personContext, onRefreshData, onRefreshTeamsData, onBackToGroupList, onOpenManageDrawer, onSelectGroup, onSelectPerson, onLeaderboardChange, onCloseDiagnosis, onLifecycleChanged, onCloseManageDrawer, onGroupsChange, onRosterChange,
 }: CollaborationWorkbenchContentProps) {
   const evaluationStandardsKey = JSON.stringify(evaluationStandards);
   const isMemberViewer = Boolean(currentUserId && (!isOwnerOrTeamAdmin || restrictToSelf));
@@ -94,18 +95,20 @@ export function CollaborationWorkbenchContent({
                 onOpenManageDrawer(groupId);
               }}
               onSelectPerson={onSelectPerson}
-              onPrefetchPerson={(id) => prefetchPerson(id, year, month, personRole, evaluationStandardsKey)}
+              onPrefetchPerson={(id) => prefetchPerson(id, year, month, getPersonRole(id), evaluationStandardsKey)}
             />
           ) : (
             <>
               {groupIdNotFound && (
                 <Alert variant="warning">
-                  <span className="font-normal text-[#1F1E1D]">该小队不存在或已被删除</span>
+                  <span className="font-normal text-[#1F1E1D]">该小队不存在或已解散</span>
                   <span className="text-[#78716C]">· 已返回小队列表</span>
                 </Alert>
               )}
               <WorkGroupListTab
                 groups={resolvedWorkGroupViews?.groups ?? []}
+                ungrouped={resolvedWorkGroupViews?.ungrouped ?? []}
+                leaderCandidates={workGroupDirectory.leaderCandidates}
                 sortKey={sortKey}
                 sortOrder={sortDir}
                 onSortChange={onSortChange}
@@ -115,6 +118,7 @@ export function CollaborationWorkbenchContent({
                 onOpenManageDrawer={() => {
                   onOpenManageDrawer(null);
                 }}
+                onRefreshData={onRefreshTeamsData}
                 onSelectGroup={onSelectGroup}
               />
             </>
@@ -130,7 +134,7 @@ export function CollaborationWorkbenchContent({
             currentUserId={currentUserId}
             isMemberViewer={isMemberViewer}
             onSelectPerson={onSelectPerson}
-            onPrefetchPerson={(id) => prefetchPerson(id, year, month, personRole, evaluationStandardsKey)}
+            onPrefetchPerson={(id) => prefetchPerson(id, year, month, getPersonRole(id), evaluationStandardsKey)}
           />
         ) : tab === "operators" ? (
           <OperatorTab
@@ -142,7 +146,7 @@ export function CollaborationWorkbenchContent({
             currentUserId={currentUserId}
             isMemberViewer={isMemberViewer}
             onSelectPerson={onSelectPerson}
-            onPrefetchPerson={(id) => prefetchPerson(id, year, month, personRole, evaluationStandardsKey)}
+            onPrefetchPerson={(id) => prefetchPerson(id, year, month, getPersonRole(id), evaluationStandardsKey)}
           />
         ) : tab === "writers" ? (
           <WriterTab
@@ -157,7 +161,7 @@ export function CollaborationWorkbenchContent({
             currentUserId={currentUserId}
             isMemberViewer={isMemberViewer}
             onSelectPerson={onSelectPerson}
-            onPrefetchPerson={(id) => prefetchPerson(id, year, month, personRole, evaluationStandardsKey)}
+            onPrefetchPerson={(id) => prefetchPerson(id, year, month, getPersonRole(id), evaluationStandardsKey)}
             onRefreshData={onRefreshData}
           />
         ) : (
@@ -170,7 +174,7 @@ export function CollaborationWorkbenchContent({
             currentUserId={currentUserId}
             isMemberViewer={isMemberViewer}
             onSelectPerson={onSelectPerson}
-            onPrefetchPerson={(id) => prefetchPerson(id, year, month, personRole, evaluationStandardsKey)}
+            onPrefetchPerson={(id) => prefetchPerson(id, year, month, getPersonRole(id), evaluationStandardsKey)}
           />
         )}
         </div>
@@ -222,17 +226,22 @@ export function CollaborationWorkbenchContent({
           />
         )}
 
-        {/* 小队编制管理抽屉 */}
-        <WorkGroupManageDrawer
-          open={manageDrawerOpen}
-          onClose={onCloseManageDrawer}
-          groups={currentRawGroups}
-          roster={currentRoster}
-          teamId={actorTeamId}
-          initialSelectedGroupId={manageDrawerFocusGroupId}
-          onGroupsChange={onGroupsChange}
-          onRosterChange={onRosterChange}
-        />
+        {/* 分组管理抽屉 */}
+        {canManageWorkGroups && (
+          <WorkGroupManageDrawer
+            open={manageDrawerOpen}
+            onClose={onCloseManageDrawer}
+            groups={currentRawGroups}
+            roster={currentRoster}
+            views={resolvedWorkGroupViews}
+            directory={workGroupDirectory}
+            teamId={actorTeamId}
+            initialSelectedGroupId={manageDrawerFocusGroupId}
+            onMutationSuccess={onRefreshTeamsData}
+            onGroupsChange={onGroupsChange}
+            onRosterChange={onRosterChange}
+          />
+        )}
 
     </>
   );

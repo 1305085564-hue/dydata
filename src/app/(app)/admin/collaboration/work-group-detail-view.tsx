@@ -1,13 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import { ChevronLeft, UserPlus } from "lucide-react";
+import { ChevronLeft, Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DeskStudyIllustration } from "@/components/editorial/editorial-illustrations";
 import { teamMetricColumns } from "./collaboration-quality-hints";
 import { RoleTable } from "./role-table";
 import { goodExcellentText } from "./talent-tab";
-import { workGroupKindLabel } from "./work-group-list-tab";
 import {
   formatBigNumber,
   type WorkGroupDetailView as WorkGroupDetailViewType,
@@ -31,8 +30,8 @@ interface WorkGroupDetailViewProps {
 }
 
 /**
- * 小队详情：标题即这支小队本月的结论，下面一行一位组员（点开个人档案）。
- * 表头下第一行是「全队合计」：组内全部作品一次聚合，比率按合计重算，不是组员比率的平均。
+ * 小队详情：标题即该组本月的结论，表头下一行是「全队合计」，下面组长固定首位、其余按指标排序。
+ * 混编组内每位成员行标出岗位事实标签（达人/文案/运营/剪辑），零产出成员照常出行。
  */
 export function WorkGroupDetailView({
   detail,
@@ -62,7 +61,7 @@ export function WorkGroupDetailView({
   );
 
   const headline = [
-    `${workGroupKindLabel(summary.kind)}小队 · ${summary.memberCount} 人`,
+    summary.memberCount > 0 ? `${summary.memberCount} 人 · 含组长` : "0 人",
     `本月 ${summary.aggregate.reportCount} 篇`,
     summary.contentQuality ? goodExcellentText(summary.contentQuality) : null,
   ]
@@ -81,7 +80,7 @@ export function WorkGroupDetailView({
             <ChevronLeft className="size-3.5" aria-hidden />
             全部小队
           </button>
-          <h2 className="font-serif text-[20px] leading-[1.30] text-[#141413]">{summary.name}</h2>
+          <h2 className="font-serif text-[20px] leading-[1.30] tracking-tight text-[#141413]">{summary.name}</h2>
           <p className="text-[12px] text-[#78716C] tabular-nums">{headline}</p>
         </div>
         {canManage && onOpenManageDrawer && (
@@ -90,8 +89,8 @@ export function WorkGroupDetailView({
             onClick={() => onOpenManageDrawer(summary.id)}
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[14px] text-[#1F1E1D] hover:bg-[#EBEBE9] transition-colors duration-150 cursor-pointer"
           >
-            <UserPlus className="size-3.5 text-[#78716C]" aria-hidden />
-            成员管理
+            <Users className="size-3.5 text-[#78716C]" aria-hidden />
+            调整分组
           </button>
         )}
       </header>
@@ -101,7 +100,7 @@ export function WorkGroupDetailView({
           className="py-16"
           illustration={<DeskStudyIllustration size={80} />}
           title="这支小队还没有成员"
-          description={canManage ? "点右上角「成员管理」给小队分配组员。" : "团队负责人分配组员后，会在这里显示。"}
+          description={canManage ? "点右上角「调整分组」把成员划入该组。" : "管理者划分成员后，会在这里显示。"}
         />
       ) : (
         <div className="space-y-2">
@@ -115,6 +114,28 @@ export function WorkGroupDetailView({
             summary={{ name: "全队合计", sub: "比率按全队作品合计重算", row: summaryRow }}
             getId={(row) => row.userId}
             getName={(row) => row.name}
+            isPinnedFirst={(row) => Boolean(row.isLeader)}
+            getNameBadge={(row) =>
+              row.isLeader ? (
+                <span className="ml-1 inline-flex shrink-0 items-center rounded-md bg-[#F1F1F0] px-1.5 py-0 text-[12px] text-[#141413]">
+                  组长
+                </span>
+              ) : null
+            }
+            getSub={(row) =>
+              row.roleLabels && row.roleLabels.length > 0 ? (
+                <>
+                  {row.roleLabels.map((label) => (
+                    <span
+                      key={label}
+                      className="inline-flex items-center rounded-md bg-[#F1F1F0] px-1.5 py-0 text-[12px] leading-[1.50] text-[#78716C]"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </>
+              ) : null
+            }
             isZero={(row) => row.reportCount === 0}
             getMobileSummary={(row) => ({
               primary: formatBigNumber(row.totalPlay),

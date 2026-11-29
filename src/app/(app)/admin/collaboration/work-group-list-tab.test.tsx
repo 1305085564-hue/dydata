@@ -3,11 +3,10 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { WorkGroupListTab } from "./work-group-list-tab";
-import type { WorkGroupSummaryRow } from "@/lib/collaboration/domain/types";
+import type { WorkGroupSummaryRow, WorkGroupViews } from "@/lib/collaboration/domain/types";
 
 /**
- * 小队列表用真实渲染出的 DOM 断言：列头、小队名下的工种与人数、数值格式、键盘可达、空态。
- * 和四张岗位表同一套表格，列名、口径一致。
+ * 小队列表用真实渲染出的 DOM 断言：列头、组长分组名与副文案、数值格式、冷启动、未分组区及权限隔离。
  */
 
 const noop = () => {};
@@ -22,11 +21,12 @@ function tableHeaderLabels(html: string) {
 
 function group(overrides: Partial<WorkGroupSummaryRow> = {}): WorkGroupSummaryRow {
   return {
-    id: "wg-1",
-    name: "文案一组",
-    kind: "writer",
+    id: "leader-1",
+    leaderId: "leader-1",
+    name: "雷洋组",
+    kind: "leader",
     teamId: "team-1",
-    memberCount: 0,
+    memberCount: 3,
     aggregate: {
       reportCount: 0,
       snapshotCount: 0,
@@ -44,14 +44,40 @@ function group(overrides: Partial<WorkGroupSummaryRow> = {}): WorkGroupSummaryRo
   };
 }
 
-function renderList(groups: WorkGroupSummaryRow[], canManage = false) {
+type UngroupedRow = NonNullable<WorkGroupViews["ungrouped"]>[number];
+
+function ungroupedMember(
+  userId: string,
+  name: string,
+  roleLabels: UngroupedRow["roleLabels"] = [],
+  leaderId: string | null = null,
+): UngroupedRow {
+  return { userId, name, teamId: "team-1", leaderId, roleLabels };
+}
+
+function renderList(
+  groups: WorkGroupSummaryRow[],
+  options: {
+    canManage?: boolean;
+    ready?: boolean;
+    ungrouped?: UngroupedRow[];
+    onOpenManageDrawer?: () => void;
+  } = {},
+) {
   return renderToStaticMarkup(
-    <WorkGroupListTab groups={groups} canManage={canManage} onSelectGroup={noop} />,
+    <WorkGroupListTab
+      groups={groups}
+      ready={options.ready}
+      canManage={options.canManage}
+      ungrouped={options.ungrouped}
+      onOpenManageDrawer={options.onOpenManageDrawer}
+      onSelectGroup={noop}
+    />,
   );
 }
 
-test("列表列头：默认全展开（运营小队含基础与互动明细 10 列，不出评级列）", () => {
-  const html = renderList([group({ kind: "operator" })]);
+test("列表列头：无质量数据时展示基础与互动明细 10 列", () => {
+  const html = renderList([group()]);
   assert.deepEqual(tableHeaderLabels(html), [
     "小队",
     "本月作品",
@@ -66,17 +92,18 @@ test("列表列头：默认全展开（运营小队含基础与互动明细 10 �
   ]);
 });
 
-test("小队名下一行灰字写工种与人数，不用英文代号", () => {
+test("每行显示「某某组」与自然组长分组说明，不含旧工种小队及建组字样", () => {
   const html = renderList([
-    group({ id: "wg-w", name: "文案一组", kind: "writer", memberCount: 3 }),
-    group({ id: "wg-t", name: "达人一组", kind: "talent", memberCount: 1 }),
-    group({ id: "wg-o", name: "运营一组", kind: "operator", memberCount: 2 }),
+    group({ id: "leader-1", name: "雷洋组", memberCount: 4 }),
+    group({ id: "leader-2", name: "胡航组", memberCount: 2 }),
   ]);
   const text = stripTags(html);
-  assert.ok(text.includes("文案小队 · 3 人"));
-  assert.ok(text.includes("达人小队 · 1 人"));
-  assert.ok(text.includes("运营小队 · 2 人"));
-  assert.equal(html.includes("writer"), false, "不把英文代号渲染给用户");
+  assert.ok(text.includes("雷洋组"));
+  assert.ok(text.includes("4 人 · 含组长"));
+  assert.ok(text.includes("胡航组"));
+  assert.ok(text.includes("2 人 · 含组长"));
+  assert.doesNotMatch(text, /组长小队|文案小队|达人小队|运营小队|新建小队|重命名小队|删除小队/);
+  assert.equal(html.includes("leader小队"), false);
 });
 
 test("绩效列按数值格式化：比率保留 1 位小数", () => {
@@ -104,38 +131,67 @@ test("绩效列按数值格式化：比率保留 1 位小数", () => {
 });
 
 test("无快照的组：比率列显示 —，不显示 0.0%", () => {
-  const html = renderList([group({ memberCount: 2, kind: "operator" })]);
+  const html = renderList([group({ memberCount: 2 })]);
   const table = html.slice(html.indexOf("<table"), html.indexOf("</table>"));
   assert.equal(table.includes("0.0%"), false, "没有快照时不得显示 0.0%");
   assert.equal((stripTags(table).match(/—/g) ?? []).length, 6, "转粉率/互动率及四项互动明细空值用 — 兜底");
 });
 
 test("进入详情靠名字格里的真按钮，整行不冒充 button，表下不压脚注", () => {
-  const html = renderList([group({ name: "文案一组" })]);
-  assert.match(html, /<button[^>]*aria-label="进入文案一组小队详情"/);
+  const html = renderList([group({ name: "雷洋组" })]);
+  assert.match(html, /<button[^>]*aria-label="进入雷洋组详情"/);
   assert.equal(html.includes('role="button"'), false, "不为整行 <tr> 添加 button 角色");
   assert.match(html, /<tr[^>]*cursor-pointer/, "整行仍可点击进入");
   assert.equal(html.includes("与数据复盘抽屉同源"), false, "口径收进列头悬停，不在表下压脚注");
 });
 
-test("空态与未就绪态不出表格，文案随权限变化", () => {
-  const notReady = renderToStaticMarkup(<WorkGroupListTab groups={[]} ready={false} onSelectGroup={noop} />);
+test("未就绪态保持上线中空态；冷启动无分组但有未分组人时管理者可见调整分组入口，组员不可见", () => {
+  const notReady = renderList([], { ready: false, ungrouped: [ungroupedMember("u-1", "王剪辑", ["剪辑"])] });
   assert.ok(notReady.includes("小队功能还在上线中"));
-  assert.equal(notReady.includes("<table"), false, "未就绪时不出表格");
+  assert.equal(notReady.includes("<table"), false);
+  assert.equal(notReady.includes("未分组"), false, "未就绪时不渲染未分组区块");
 
-  const emptyReadonly = renderList([]);
-  assert.ok(emptyReadonly.includes("组长分组会在这里显示"), "只读用户看到组长分组说明");
+  const ungrouped = [
+    ungroupedMember("u-1", "雷洋", ["达人"]),
+    ungroupedMember("u-2", "胡航", ["文案"]),
+  ];
+  const coldManage = renderList([], { canManage: true, ungrouped, onOpenManageDrawer: noop });
+  assert.ok(coldManage.includes("本月还没有分组"));
+  assert.ok(coldManage.includes("调整分组"), "冷启动时管理者可直接点开分组面板");
+  assert.ok(coldManage.includes("未分组"), "冷启动时下方同时展示未分组成员");
+  assert.match(coldManage, /aria-label="为雷洋指定组长"/, "管理者可在未分组区直接点选补挂");
 
-  const emptyManageable = renderList([], true);
-  assert.ok(emptyManageable.includes("组长分组准备就绪后"), "可管理用户看到组长分组说明");
-  assert.equal(emptyManageable.includes("<table"), false, "没有小队时不出表格");
+  const coldReadonly = renderList([], { canManage: false, ungrouped, onOpenManageDrawer: noop });
+  assert.equal(coldReadonly.includes("调整分组"), false, "普通组员看不到调整分组入口");
+  assert.equal(coldReadonly.includes("划给组长"), false, "普通组员在未分组区只看不操作");
+  assert.ok(coldReadonly.includes("未分组") && coldReadonly.includes("雷洋"));
 });
 
-test("文案小队含质量数据时：默认全展开 18 列（含互动明细、评级、留存明细），运营小队那一行写 —", () => {
-  const writerWithQuality = group({
-    id: "wg-w",
-    name: "文案一组",
-    kind: "writer",
+test("未分组区块展示剪辑、辅助运营及原组长离职回流的成员和岗位标签", () => {
+  const ungrouped = [
+    ungroupedMember("u-edit", "陈剪辑", ["剪辑"]),
+    ungroupedMember("u-op", "周运营", ["运营"]),
+    ungroupedMember("u-orphan", "赵回流", ["达人", "文案"], "archived-leader"),
+    ungroupedMember("u-none", "钱新人", []),
+  ];
+  const html = renderList([group({ id: "leader-1", name: "雷洋组" })], {
+    canManage: true,
+    ungrouped,
+    onOpenManageDrawer: noop,
+  });
+  const text = stripTags(html);
+  assert.ok(text.includes("未分组"));
+  assert.ok(text.includes("4 人"));
+  assert.ok(text.includes("陈剪辑") && text.includes("剪辑"));
+  assert.ok(text.includes("周运营") && text.includes("运营"));
+  assert.ok(text.includes("赵回流") && text.includes("达人") && text.includes("文案"));
+  assert.ok(text.includes("钱新人"));
+});
+
+test("含质量数据时：默认全展开 18 列（含互动明细、评级、留存明细）", () => {
+  const withQuality = group({
+    id: "leader-1",
+    name: "雷洋组",
     contentQuality: {
       totalCount: 10,
       achievementSampleCount: 8,
@@ -156,7 +212,7 @@ test("文案小队含质量数据时：默认全展开 18 列（含互动明细�
     },
   });
 
-  const html = renderList([writerWithQuality, group({ id: "wg-o", name: "运营一组", kind: "operator" })]);
+  const html = renderList([withQuality, group({ id: "leader-2", name: "胡航组" })]);
   assert.deepEqual(tableHeaderLabels(html), [
     "小队",
     "本月作品",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Settings, TrendingUp } from "lucide-react";
+import { TrendingUp, Users } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert } from "@/components/ui/alert";
 import type { WorkGroupViews } from "@/lib/collaboration/types";
@@ -135,10 +135,10 @@ export function CollaborationWorkbenchToolbar({
             <button
               type="button"
               onClick={() => onOpenManageDrawer(null)}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[14px] text-[#1F1E1D] hover:bg-[#EBEBE9] transition-colors duration-150 cursor-pointer"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[14px] text-[#1F1E1D] hover:bg-[#EBEBE9] transition-colors duration-150 cursor-pointer whitespace-nowrap"
             >
-              <Settings className="size-3.5 text-[#78716C]" aria-hidden />
-              管理小队
+              <Users className="size-3.5 text-[#78716C]" aria-hidden />
+              调整分组
             </button>
           )}
           <button

@@ -64,12 +64,9 @@ export function describeLastLogin(value: string | null | undefined, now: Date = 
   return { text: `${days} 天前`, stale: false };
 }
 
-const WORK_GROUP_KIND_LABEL: Record<string, string> = { leader: "组长" };
-
 export function workGroupLabel(group: Pick<WorkGroupRow, "name" | "kind"> | null | undefined) {
   if (!group) return null;
-  const kind = WORK_GROUP_KIND_LABEL[group.kind];
-  return kind ? `${group.name}（${kind}）` : group.name;
+  return group.name;
 }
 
 /** 一个人所在的组长组；没有归属返回空数组。 */

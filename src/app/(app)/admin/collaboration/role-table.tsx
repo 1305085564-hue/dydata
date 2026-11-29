@@ -46,8 +46,12 @@ export interface RoleTableProps<R> {
   onSortChange?: (next: { sortKey: string; sortOrder: "asc" | "desc" }) => void;
   getId: (row: R) => string;
   getName: (row: R) => string;
-  /** 姓名下方的灰字（账号名单），没有就不出第二行。 */
-  getSub?: (row: R) => string | null;
+  /** 姓名下方的灰字（账号名单）或自定义轻量节点（如混编岗位标签），没有就不出第二行。 */
+  getSub?: (row: R) => ReactNode;
+  /** 姓名右侧附加标识（如组长标签），位于「我」徽标之前。 */
+  getNameBadge?: (row: R) => ReactNode;
+  /** 固定排在最前的行（如小队详情里的组长）；排序与 pinCurrentUserFirst 只作用于其余行。 */
+  isPinnedFirst?: (row: R) => boolean;
   isZero?: (row: R) => boolean;
   /** 窄屏列表右侧：主数字 + 一行说明。 */
   getMobileSummary: (row: R) => { primary: string; secondary: string };
@@ -92,6 +96,8 @@ export function RoleTable<R>({
   getId,
   getName,
   getSub,
+  getNameBadge,
+  isPinnedFirst,
   isZero,
   getMobileSummary,
   currentUserId = null,
@@ -114,24 +120,38 @@ export function RoleTable<R>({
 
   const sorted = useMemo(() => {
     const column = columns.find((c) => c.key === sortKey && c.sortValue);
-    const list = [...rows];
-    if (column?.sortValue) {
-      const value = column.sortValue;
-      list.sort((a, b) => {
-        const left = value(a);
-        const right = value(b);
-        // 并列时保持传入顺序（排序是稳定的），如文案未认证候选人始终在已认证之后
-        if (left === null && right === null) return 0;
-        if (left === null) return 1;
-        if (right === null) return -1;
-        return sortOrder === "desc" ? right - left : left - right;
-      });
+    const sortList = (items: R[]) => {
+      const list = [...items];
+      if (column?.sortValue) {
+        const value = column.sortValue;
+        list.sort((a, b) => {
+          const left = value(a);
+          const right = value(b);
+          // 并列时保持传入顺序（排序是稳定的），如文案未认证候选人始终在已认证之后
+          if (left === null && right === null) return 0;
+          if (left === null) return 1;
+          if (right === null) return -1;
+          return sortOrder === "desc" ? right - left : left - right;
+        });
+      }
+      return pinCurrentUserFirst(
+        list.map((row) => ({ row, userId: getId(row) })),
+        currentUserId,
+      ).map((item) => item.row);
+    };
+
+    if (!isPinnedFirst) {
+      return sortList(rows);
     }
-    return pinCurrentUserFirst(
-      list.map((row) => ({ row, userId: getId(row) })),
-      currentUserId,
-    ).map((item) => item.row);
-  }, [rows, columns, sortKey, sortOrder, currentUserId, getId]);
+
+    const pinned: R[] = [];
+    const rest: R[] = [];
+    for (const row of rows) {
+      if (isPinnedFirst(row)) pinned.push(row);
+      else rest.push(row);
+    }
+    return [...pinned, ...sortList(rest)];
+  }, [rows, columns, sortKey, sortOrder, currentUserId, getId, isPinnedFirst]);
 
   const handleSort = (key: string) => {
     const nextOrder: "asc" | "desc" = sortKey === key ? (sortOrder === "desc" ? "asc" : "desc") : "desc";
@@ -210,6 +230,7 @@ export function RoleTable<R>({
           const isSelf = Boolean(currentUserId && userId === currentUserId);
           const zero = isZero?.(row) ?? false;
           const sub = getSub?.(row) ?? null;
+          const nameBadge = getNameBadge?.(row) ?? null;
           return (
             // 整行可点（鼠标）；键盘与读屏落在名字格里的真按钮上，<tr> 保留表格行语义
             <TableRow
@@ -235,7 +256,7 @@ export function RoleTable<R>({
                   onFocus={() => onPrefetchPerson?.(userId)}
                   className="block w-full min-w-0 rounded-md text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#141413]/10 focus-visible:ring-offset-2"
                 >
-                  <PersonName name={getName(row)} sub={sub} isSelf={isSelf} zero={zero} avatar={showAvatar} />
+                  <PersonName name={getName(row)} sub={sub} nameBadge={nameBadge} isSelf={isSelf} zero={zero} avatar={showAvatar} />
                 </button>
               </TableCell>
               {columns.map((c, index) => {
@@ -308,6 +329,7 @@ export function RoleTable<R>({
           const isSelf = Boolean(currentUserId && userId === currentUserId);
           const zero = isZero?.(row) ?? false;
           const mobile = getMobileSummary(row);
+          const nameBadge = getNameBadge?.(row) ?? null;
           return (
             <li key={userId}>
               <button
@@ -316,7 +338,7 @@ export function RoleTable<R>({
                 onClick={() => onSelectPerson(userId)}
                 className={`flex w-full items-center justify-between gap-3 px-1 py-3 text-left transition-colors duration-150 hover:bg-[#F7F7F6] cursor-pointer ${isSelf ? "bg-[#F7F7F6]" : ""}`}
               >
-                <PersonName name={getName(row)} sub={getSub?.(row) ?? null} isSelf={isSelf} zero={zero} avatar={showAvatar} />
+                <PersonName name={getName(row)} sub={getSub?.(row) ?? null} nameBadge={nameBadge} isSelf={isSelf} zero={zero} avatar={showAvatar} />
                 <span className="flex shrink-0 flex-col items-end gap-1 tabular-nums">
                   <span className={`text-[14px] ${zero ? "text-[#A8A29E]" : "text-[#141413]"}`}>{mobile.primary}</span>
                   <span className="text-[12px] text-[#78716C]">{mobile.secondary}</span>
@@ -333,12 +355,14 @@ export function RoleTable<R>({
 function PersonName({
   name,
   sub,
+  nameBadge = null,
   isSelf,
   zero,
   avatar = false,
 }: {
   name: string;
-  sub: string | null;
+  sub: ReactNode;
+  nameBadge?: ReactNode;
   isSelf: boolean;
   zero: boolean;
   avatar?: boolean;
@@ -347,9 +371,16 @@ function PersonName({
     <span className="flex min-w-0 flex-col gap-1">
       <span className="flex min-w-0 items-center">
         <span className={`truncate text-[14px] leading-[1.40] ${zero ? "text-[#78716C]" : "text-[#141413]"}`}>{name}</span>
+        {nameBadge}
         {isSelf && <SelfMemberBadge />}
       </span>
-      {sub ? <span className="truncate text-[12px] leading-[1.50] text-[#78716C]">{sub}</span> : null}
+      {sub ? (
+        typeof sub === "string" ? (
+          <span className="truncate text-[12px] leading-[1.50] text-[#78716C]">{sub}</span>
+        ) : (
+          <span className="flex min-w-0 flex-wrap items-center gap-1">{sub}</span>
+        )
+      ) : null}
     </span>
   );
   if (!avatar) return text;

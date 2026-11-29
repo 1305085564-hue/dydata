@@ -44,7 +44,7 @@ export function useCollaborationTabData({ year, month, scopeKey, initialData, lo
   const personContextCacheRef = useRef(new BoundedTtlCache<CollaborationPersonContext>({ scope: "user", ttlMs: 60_000, maxEntries: 32, name: "collaboration-client-person-context" }));
 
 
-  const loadTabData = useCallback(async (targetTab: TabKey, targetView: "roles" | "teams", fresh = false) => {
+  const loadTabData = useCallback(async (targetTab: TabKey, targetView: "roles" | "teams", fresh = false, silent = false) => {
     const dataTab = targetView === "teams" ? "teams" : targetTab;
     tabRequestRef.current.controller?.abort();
     const controller = new AbortController();
@@ -54,7 +54,7 @@ export function useCollaborationTabData({ year, month, scopeKey, initialData, lo
     if (fresh) {
       clearCollaborationTabDataCache();
       personContextCacheRef.current.clear();
-      setLoadedTeamsData(null);
+      if (!silent) setLoadedTeamsData(null);
     } else {
       const cached = readCollaborationTabData(scopeKey, year, month, dataTab);
       if (cached) {
@@ -67,9 +67,11 @@ export function useCollaborationTabData({ year, month, scopeKey, initialData, lo
         return;
       }
     }
-    setActiveData(null);
+    if (!silent) {
+      setActiveData(null);
+      setIsLoadingTab(true);
+    }
     setLoadFailedState(false);
-    setIsLoadingTab(true);
     try {
       const response = await fetch(
         `/api/admin/collaboration/tab-data?year=${year}&month=${month}&tab=${dataTab}${fresh ? "&fresh=1" : ""}`,
@@ -87,10 +89,10 @@ export function useCollaborationTabData({ year, month, scopeKey, initialData, lo
       if (data.tab === "teams") setLoadedTeamsData(data);
     } catch (error) {
       if (!isCurrent()) return;
-      setLoadFailedState(true);
+      if (!silent) setLoadFailedState(true);
       toast.error(error instanceof Error ? error.message : "这个月的数据没加载出来");
     } finally {
-      if (isCurrent()) setIsLoadingTab(false);
+      if (isCurrent() && !silent) setIsLoadingTab(false);
     }
   }, [month, scopeKey, year]);
 

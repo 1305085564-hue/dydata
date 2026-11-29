@@ -12,10 +12,11 @@ import {
   buildCollaborationHeadline,
   generateMonthOptions,
   mergeLocalWorkGroupViews,
+  resolveMemberRoleTab,
   stepCollaborationMonth,
-  WORK_GROUP_ROLE_TAB,
   type TabKey,
 } from "@/lib/collaboration/domain/workbench-state";
+import { buildWorkGroupDirectoryModel } from "./work-group-directory";
 import type { WorkGroupViews, WorkGroupRow, WorkGroupRosterMember } from "@/lib/collaboration/types";
 import type { CollaborationWorkbenchData } from "@/lib/collaboration/data/workbench-loader";
 import {
@@ -164,15 +165,37 @@ export function CollaborationWorkbench({
     [activeGroupDetail],
   );
 
-  // 档案卡的岗位视角：按岗位模式跟当前页签；小队模式没有页签，按小队工种换算。
-  // 预取与打开必须用同一个值——否则缓存键对不上（预取白拉一遍），
-  // 曲线还会跟着上一个残留的岗位页签取错口径。
-  const personRole: TabKey =
-    activeGroupDetail && view === "teams"
-      ? WORK_GROUP_ROLE_TAB[activeGroupDetail.summary.kind]
-      : tab;
+  const workGroupDirectory = useMemo(
+    () =>
+      buildWorkGroupDirectoryModel({
+        views: resolvedWorkGroupViews,
+        rawGroups: currentRawGroups,
+        roster: currentRoster,
+      }),
+    [resolvedWorkGroupViews, currentRawGroups, currentRoster],
+  );
+
+  // 档案卡的岗位视角：按岗位模式跟当前页签；小队（混编组）模式按该成员自身的岗位标签决定。
+  // 预取与打开必须调用同一函数——保证缓存键一致，不把混编组所有人都错当成单一岗位打开。
+  const getPersonRole = useCallback(
+    (userId: string | null): TabKey => {
+      if (view !== "teams") return tab;
+      if (!userId) return "talents";
+      const inActiveGroup = activeGroupDetail?.members.find((m) => m.userId === userId);
+      if (inActiveGroup) return resolveMemberRoleTab(inActiveGroup.roleLabels);
+      const inDirectory = workGroupDirectory.allMembers.find((m) => m.userId === userId);
+      return resolveMemberRoleTab(inDirectory?.roleLabels);
+    },
+    [view, tab, activeGroupDetail, workGroupDirectory],
+  );
+
+  const personRole: TabKey = useMemo(
+    () => getPersonRole(selectedPersonId),
+    [getPersonRole, selectedPersonId],
+  );
 
   const refreshCurrentData = useCallback(() => loadTabData(tab, view, true), [loadTabData, tab, view]);
+  const refreshTeamsSilently = useCallback(() => loadTabData(tab, "teams", true, true), [loadTabData, tab]);
 
   // 深链带了 groupId，却解析不到对应小队（已被删除 / 链接失效）。
   // 此前是静默回落到列表，从旧链接或收藏进来的人会以为自己点错了位置。
@@ -428,6 +451,8 @@ export function CollaborationWorkbench({
         manageDrawerFocusGroupId={manageDrawerFocusGroupId}
         selectedPersonId={selectedPersonId}
         personRole={personRole}
+        getPersonRole={getPersonRole}
+        workGroupDirectory={workGroupDirectory}
         personCardRefreshKey={personCardRefreshKey}
         diagnosisDetail={diagnosisDetail}
         openingReportId={openingReportId}
@@ -444,6 +469,7 @@ export function CollaborationWorkbench({
         loadFailed={loadFailedState}
         personContext={personContext}
         onRefreshData={refreshCurrentData}
+        onRefreshTeamsData={refreshTeamsSilently}
         onBackToGroupList={handleBackToGroupList}
         onOpenManageDrawer={(groupId) => {
           setManageDrawerFocusGroupId(groupId);

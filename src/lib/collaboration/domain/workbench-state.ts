@@ -5,19 +5,32 @@ import type {
   WorkGroupSummaryRow,
   WorkGroupViews,
 } from "@/lib/collaboration/types";
+import type { LeaderGroupRoleLabel } from "@/lib/collaboration/leader-groups";
 import { getShanghaiYearMonth } from "@/lib/business-time";
 
 export type TabKey = "talents" | "operators" | "writers" | "editors";
 
 /**
- * 小队工种换算成档案卡的岗位视角。工种只有文案/达人/运营三种，
- * 剪辑只在「按岗位」视角出现，因此没有 editor 档。
+ * 混编组内按成员自身岗位标签决定个人档案卡与预取的视角：
+ * 达人优先 → 文案 → 运营 → 剪辑；无岗位事实默认达人。
  */
+export function resolveMemberRoleTab(
+  roleLabels?: readonly LeaderGroupRoleLabel[] | null,
+): TabKey {
+  if (!roleLabels || roleLabels.length === 0) return "talents";
+  if (roleLabels.includes("达人")) return "talents";
+  if (roleLabels.includes("文案")) return "writers";
+  if (roleLabels.includes("运营")) return "operators";
+  if (roleLabels.includes("剪辑")) return "editors";
+  return "talents";
+}
+
+/** 兼容旧引用：保留导出，组长混编组应改用 resolveMemberRoleTab(member.roleLabels)。 */
 export const WORK_GROUP_ROLE_TAB: Record<WorkGroupKind, TabKey> = {
   writer: "writers",
   talent: "talents",
   operator: "operators",
-  leader: "writers",
+  leader: "talents",
 };
 
 export function generateMonthOptions() {

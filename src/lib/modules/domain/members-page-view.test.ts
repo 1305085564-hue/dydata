@@ -55,7 +55,7 @@ test("成员管理只读显示自动生成的所属组", () => {
     { id: "g1", name: "雷洋组", kind: "leader" as const },
   ];
   const roster = [{ id: "u1", leaderId: "g1" }];
-  assert.deepEqual(memberWorkGroupNames("u1", roster, groups), ["雷洋组（组长）"]);
+  assert.deepEqual(memberWorkGroupNames("u1", roster, groups), ["雷洋组"]);
   assert.deepEqual(memberWorkGroupNames("u2", roster, groups), []);
 });
 

@@ -26,13 +26,14 @@ const detailViewSource = readFileSync(
   "utf8",
 );
 
-const manageDrawerSource = readFileSync(
-  new URL("./work-group-manage-drawer.tsx", import.meta.url),
-  "utf8",
-);
+const manageDrawerSource = [
+  readFileSync(new URL("./work-group-manage-drawer.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("./work-group-manage-section.tsx", import.meta.url), "utf8"),
+].join("\n");
 
 const modulesContentSource = [
   readFileSync(new URL("../modules/modules-content-v3.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../../components/modules/member-table.tsx", import.meta.url), "utf8"),
   readFileSync(new URL("../../../../components/modules/member-inspector-body.tsx", import.meta.url), "utf8"),
   readFileSync(new URL("../../../../components/modules/module-dialogs.tsx", import.meta.url), "utf8"),
   readFileSync(new URL("../../../../components/modules/module-dialogs-team.tsx", import.meta.url), "utf8"),
@@ -42,20 +43,16 @@ const modulesContentSource = [
 ].join("\n");
 
 test("P3.1: 协作管理具备按岗位与按小队双模式切换，进组用 pushState 保留返回栈、切模式用 replaceState 免服务端重取", () => {
-  assert.match(workbenchSource, /按岗位/);
-  assert.match(workbenchSource, /按小队/);
   assert.match(workbenchSource, /handleViewChange/);
   assert.match(workbenchSource, /handleSelectGroup/);
   assert.match(workbenchSource, /handleBackToGroupList/);
 
-  // 切模式用 history.replaceState（不入栈、不触发服务端重渲染）
   const handleViewChangeBody =
     workbenchSource.match(/const handleViewChange = \(nextView: "roles" \| "teams"\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";
   assert.match(handleViewChangeBody, /history\.replaceState\(/);
   assert.doesNotMatch(handleViewChangeBody, /router\.replace\(/);
   assert.doesNotMatch(handleViewChangeBody, /router\.push\(/);
 
-  // 进组详情用 history.pushState 压入历史栈，浏览器返回键通过 popstate 回到小队列表而不踢出模块
   const handleSelectGroupBody =
     workbenchSource.match(/const handleSelectGroup = \(groupId: string\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";
   assert.match(handleSelectGroupBody, /history\.pushState\(/);
@@ -80,25 +77,25 @@ test("D1: 协作入口诊断把接口返回的 contentQuality 透传到详情状
 });
 
 test("P3.2: 小队列表接共用表格，列与岗位表同名同口径（完整/简洁切换收进顶部工具栏）", () => {
-  // 列头真实渲染由 work-group-list-tab.test.tsx 用 DOM 断言；这里锁住「同一套表格、同一份列定义」
   assert.match(listTabSource, /<RoleTable/);
   assert.match(listTabSource, /teamMetricColumns/);
   assert.match(listTabSource, /useCollaborationDetailMode/);
   assert.doesNotMatch(listTabSource, /<DetailToggle/);
   assert.match(workbenchSource, /<DetailToggle/);
-  assert.match(listTabSource, /workGroupKindLabel\(row\.kind\)/);
+  assert.match(listTabSource, /未分组/);
   assert.doesNotMatch(listTabSource, /sortableHead|ArrowUpDown|<p className="px-4 text-\[12px\]/);
-  assert.doesNotMatch(listTabSource, /工种关键指标/);
+  assert.doesNotMatch(listTabSource, /工种关键指标|组长小队|文案小队|达人小队|运营小队/);
 });
 
-test("P3.3: 小队详情接共用表格，表头下一行全队合计，下面一行一位组员", () => {
+test("P3.3: 小队详情接共用表格，表头下一行全队合计，组长置顶且展示岗位标签", () => {
   assert.match(detailViewSource, /<RoleTable/);
   assert.match(detailViewSource, /teamMetricColumns/);
   assert.match(detailViewSource, /useCollaborationDetailMode/);
   assert.doesNotMatch(detailViewSource, /<DetailToggle/);
   assert.match(detailViewSource, /summary=\{\{ name: "全队合计"/);
+  assert.match(detailViewSource, /isPinnedFirst=\{\(row\) => Boolean\(row\.isLeader\)\}/);
   assert.match(detailViewSource, /这支小队还没有成员/);
-  assert.doesNotMatch(detailViewSource, /StaffRowCells|TalentRowCells|OperatorRowCells|sortableHead/);
+  assert.doesNotMatch(detailViewSource, /StaffRowCells|TalentRowCells|OperatorRowCells|sortableHead|组长小队|文案小队/);
 });
 
 test("P3.4: 小队详情与岗位表都只通往个人档案；作品诊断从档案里的作品行进入", () => {
@@ -108,53 +105,46 @@ test("P3.4: 小队详情与岗位表都只通往个人档案；作品诊断从�
   assert.match(worksSource, /diagnosisContext\.openDiagnosisByReportId\(reportId\)/);
 });
 
-test("P3.4b: 档案卡的岗位视角只有一个来源，预取与打开必须同键（小队视角按工种换算）", () => {
-  assert.match(workbenchSource, /const personRole: TabKey =/);
-  assert.match(workbenchSource, /WORK_GROUP_ROLE_TAB/);
+test("P3.4b: 混编组档案卡的岗位视角按成员自身岗位标签决定，打开与五处预取共用同一来源", () => {
+  assert.match(collaborationWorkbenchSource, /resolveMemberRoleTab/);
+  assert.doesNotMatch(collaborationWorkbenchSource, /WORK_GROUP_ROLE_TAB/);
+  assert.match(workbenchSource, /const getPersonRole = useCallback/);
   assert.match(workbenchSource, /activeTab=\{personRole\}/);
-  // 五处预取沿用同一personRole，并使用当前标准版本缓存键，不能预取旧评级。
-  assert.equal(workbenchSource.match(/prefetchPerson\(id, year, month, personRole, evaluationStandardsKey\)/g)?.length, 5);
+  assert.equal(workbenchSource.match(/prefetchPerson\(id, year, month, getPersonRole\(id\), evaluationStandardsKey\)/g)?.length, 5);
   assert.doesNotMatch(workbenchSource, /prefetchPerson\(id, year, month, "/);
   assert.doesNotMatch(workbenchSource, /activeTab=\{tab\}/);
 });
 
-test("P4.1 & P4.2: 组长分组兼容视图只读，旧小队结构写入口已停用", () => {
+test("P4.1 & P4.2: 分组面板只调用唯一组长写入入口，严禁出现旧建组/改名/删组操作", () => {
   assert.match(manageDrawerSource, /WorkGroupManageDrawer/);
-  assert.match(manageDrawerSource, /组长分组/);
-  assert.match(manageDrawerSource, /分组名称由组长姓名自动生成/);
-  assert.doesNotMatch(manageDrawerSource, /新建小队|删除小队|确认删除/);
+  assert.match(manageDrawerSource, /assignWorkGroupMemberAction/);
+  assert.match(manageDrawerSource, /unassignWorkGroupMemberAction/);
+  assert.match(manageDrawerSource, /assignLeaderMembersAction/);
+  assert.match(manageDrawerSource, /MAX_LEADER_GROUP_BATCH_ASSIGN_USERS/);
+  assert.doesNotMatch(manageDrawerSource, /createWorkGroupAction|renameWorkGroupAction|deleteWorkGroupAction/);
+  assert.doesNotMatch(manageDrawerSource, /新建小队|重命名小队|删除小队|确认删除/);
   assert.doesNotMatch(manageDrawerSource, /NEXT_PUBLIC_DYDATA_BACKEND/);
 });
 
-test("P4.3: 成员管理只读显示所属组长，不再提交旧归属字段", () => {
+test("P4.3: 成员管理只读显示所属组，不再提交旧归属字段或出现旧调组入口", () => {
   assert.match(modulesContentSource, /所属组/);
   assert.doesNotMatch(modulesContentSource, /handleAssignPeerGroup|handleAssignOperatorGroup|assignWorkGroupMemberAction|unassignWorkGroupMemberAction/);
   assert.doesNotMatch(modulesContentSource, /work_peer_group_id|work_operator_group_id/);
 });
 
-test("P5.1: 小队视图由组长形成，不再按岗位拆组", () => {
-  assert.match(listTabSource, /kind === "leader" \? "组长"/);
-  assert.doesNotMatch(listTabSource, /新建小队|文案小队|达人小队|运营小队/);
-});
-
-test("P5.2: 旧小队抽屉没有结构写操作", () => {
+test("P5.1: 协作管理与抽屉不出现旧按岗位拆组和结构写操作", () => {
+  assert.doesNotMatch(listTabSource, /新建小队|重命名小队|删除小队|文案小队|达人小队|运营小队|组长小队/);
   assert.doesNotMatch(manageDrawerSource, /next\/navigation/);
-  assert.doesNotMatch(manageDrawerSource, /createWorkGroupAction|renameWorkGroupAction|deleteWorkGroupAction|<Select/);
-});
-
-test("编制抽屉不再提供旧小队创建或改名", () => {
-  assert.doesNotMatch(manageDrawerSource, /isDirty\s*=|handleForceClose|handleStartRename|新建小队|双击/);
+  assert.doesNotMatch(manageDrawerSource, /isDirty\s*=|handleForceClose|handleStartRename|双击/);
 });
 
 test("个人档案卡行情带穿透示能与作品明细滚动阴影", () => {
   const growthSource = readFileSync(new URL("./personal-card-growth.tsx", import.meta.url), "utf8");
   const worksSource = readFileSync(new URL("./personal-card-works.tsx", import.meta.url), "utf8");
 
-  // 1. 行情带悬停时提供明确的「复盘诊断 →」动作线索与微高亮
   assert.match(growthSource, /复盘诊断 →/);
   assert.match(growthSource, /hover:bg-\[#F7F7F6\]/);
 
-  // 2. 作品明细表定宽排布不再横向滚动（原「综合评级」列被切掉的问题），整行可点开诊断
   assert.match(worksSource, /table-fixed/);
   assert.match(worksSource, /hover:bg-\[#F7F7F6\]/);
 });

@@ -107,7 +107,7 @@ export function MemberTable({
           )}
           <TableHead>成员</TableHead>
           <TableHead>{isArchivedView ? "归档前团队" : "团队"}</TableHead>
-          {!isArchivedView && <TableHead className="hidden md:table-cell">小队</TableHead>}
+          {!isArchivedView && <TableHead className="hidden md:table-cell">所属组</TableHead>}
           <TableHead>{isArchivedView ? "归档前身份" : "身份"}</TableHead>
           {isArchivedView ? (
             <>
@@ -174,7 +174,7 @@ export function MemberTable({
               </TableCell>
               {!isArchivedView && (
                 <TableCell className="hidden md:table-cell max-w-56 truncate text-[#78716C]">
-                  {groups.length > 0 ? groups.join("、") : <span className="text-[#A8A29E]">—</span>}
+                  {groups.length > 0 ? groups.join("、") : <span className="text-[#A8A29E]">未分组</span>}
                 </TableCell>
               )}
               <TableCell>
