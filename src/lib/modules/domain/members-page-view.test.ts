@@ -50,13 +50,12 @@ test("上次登录按上海日历：今天 / 昨天 / N 天前；从未登录和
   assert.deepEqual(describeLastLogin(null, now), { text: "从未登录", stale: true });
 });
 
-test("小队：工种在前、运营在后，带上工种名；没有就空", () => {
+test("成员管理只读显示自动生成的所属组", () => {
   const groups = [
-    { id: "g1", name: "一队", kind: "writer" as const },
-    { id: "g2", name: "运营 A", kind: "operator" as const },
+    { id: "g1", name: "雷洋组", kind: "leader" as const },
   ];
-  const roster = [{ id: "u1", peerGroupId: "g1", operatorGroupId: "g2" }];
-  assert.deepEqual(memberWorkGroupNames("u1", roster, groups), ["一队（文案）", "运营 A（运营）"]);
+  const roster = [{ id: "u1", leaderId: "g1" }];
+  assert.deepEqual(memberWorkGroupNames("u1", roster, groups), ["雷洋组（组长）"]);
   assert.deepEqual(memberWorkGroupNames("u2", roster, groups), []);
 });
 

@@ -17,6 +17,7 @@ export const WORK_GROUP_ROLE_TAB: Record<WorkGroupKind, TabKey> = {
   writer: "writers",
   talent: "talents",
   operator: "operators",
+  leader: "writers",
 };
 
 export function generateMonthOptions() {
@@ -152,14 +153,14 @@ export function mergeLocalWorkGroupViews(
   roster: WorkGroupRosterMember[],
 ): WorkGroupViews | undefined {
   if (!workGroupViews) return undefined;
+  if (rawGroups.length === 0 && roster.length === 0) return workGroupViews;
   const groups: WorkGroupSummaryRow[] = rawGroups.map((rg) => {
     const existing = workGroupViews.groups.find((g) => g.id === rg.id);
-    const memberCount = roster.filter((m) =>
-      rg.kind === "operator" ? m.operatorGroupId === rg.id : m.peerGroupId === rg.id,
-    ).length;
+    const memberCount = roster.filter((m) => m.leaderId === rg.leaderId).length;
     if (existing) return { ...existing, name: rg.name, kind: rg.kind, memberCount };
     return {
       id: rg.id,
+      leaderId: rg.leaderId,
       name: rg.name,
       kind: rg.kind,
       teamId: rg.teamId,
@@ -188,5 +189,5 @@ export function mergeLocalWorkGroupViews(
   for (const group of groups) {
     if (!knownDetailIds.has(group.id)) details.push({ summary: group, members: [] });
   }
-  return { ready: workGroupViews.ready, groups, details };
+  return { ready: workGroupViews.ready, groups, details, ungrouped: workGroupViews.ungrouped };
 }

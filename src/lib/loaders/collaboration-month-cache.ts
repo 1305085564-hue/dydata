@@ -34,7 +34,7 @@ function buildCacheKey(input: CachedDatasetInput) {
     input.includeWriterCertifications ? "writer-certifications" : "no-writer-certifications",
     [...(input.candidateProfileIds ?? [])].sort().join(","),
     input.monthOnly ? "month-only" : "stats-history",
-    input.includeWorkGroupRoster === false ? "no-work-group-roster" : "work-group-roster",
+    input.includeWorkGroupRoster === false ? "no-leader-group-roster" : "leader-group-roster",
     [...input.visibleUserIds].sort().join(","),
     [...(input.workGroupTeamIds ?? [])].filter(Boolean).sort().join(","),
   ].join("|");
@@ -47,9 +47,9 @@ export function clearCollaborationMonthCache() {
 
 /** 协作页的数据来源集中失效；浏览行为和遥测写入不影响缓存。 */
 const collaborationWriteResources = new Set([
-  "profiles", "accounts", "daily_reports", "writer_certifications", "work_groups", "work_group_roster",
+  "profiles", "accounts", "daily_reports", "writer_certifications",
   "video_metrics_snapshots", "video_tags",
-  "rpc/update_report_attribution_atomically", "rpc/manage_work_group_atomically",
+  "rpc/update_report_attribution_atomically", "rpc/set_work_leader", "rpc/set_work_leaders",
 ]);
 
 export function invalidateCollaborationTableWrite(url: string, method: string, succeeded: boolean) {

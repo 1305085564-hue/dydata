@@ -10,7 +10,21 @@ function dependencies(visibleUserIds = [userId]) {
     requireAdminActor: async () => ({ actor: { userId: "actor", role: "member", teamId: "team", permissions: {view_video_review:true}, dataScope: "team" } }),
     buildPermissionContext: async () => ({ permissionInfo: {}, scope: { userId: "actor", teamId: "team", visibleUserIds } }),
     resolveReadScope: async (_client: unknown, scope: unknown) => scope,
-    createClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({data: {name:"作者"},error:null}) }) }) }) }),
+    createClient: () => ({ from: (table: string) => {
+      const state: { rows: Record<string, unknown>[] } = { rows: table === "profiles" ? [{ name: "作者" }] : [] };
+      const builder: Record<string, unknown> = {};
+      builder.select = () => builder;
+      builder.eq = () => builder;
+      builder.in = () => builder;
+      builder.gte = () => builder;
+      builder.lte = () => builder;
+      builder.or = () => builder;
+      builder.order = () => builder;
+      builder.range = async () => ({ data: state.rows, error: null });
+      builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: state.rows, error: null }).then(resolve);
+      builder.maybeSingle = async () => ({ data: table === "profiles" ? { name: "作者" } : null, error: null });
+      return builder;
+    } }),
     loadWorks: async () => { calls++; return { total: 0, works: [], summary: {userId,name:"作者"} }; },
   };
   return {deps: deps as never, calls: () => calls};
@@ -60,17 +74,57 @@ test("本公司只读成员可读作者作品，响应禁止HTTP缓存", async (
   assert.equal(res.headers.get("cache-control"),"no-store");
 });
 
-test("读取作者自己的小队工种并传给只读作品 loader，不用提交人角色代替", async () => {
+test("作者岗位从作品署名和名下账号事实取，不再读取小队类型", async () => {
   const d = dependencies();
   let received: unknown;
   const deps = { ...(d.deps as object),
-    createClient: () => ({ from: (table: string) => ({ select: () => table === "profiles"
-      ? { eq: () => ({ maybeSingle: async () => ({ data: { name: "作者", work_peer_group_id: "writer-group", work_operator_group_id: null }, error: null }) }) }
-      : { in: async (_field: string, ids: string[]) => { assert.deepEqual(ids, ["writer-group"]); return { data: [{ kind: "writer" }], error: null }; } }
-    }) }),
+    createClient: () => ({ from: (table: string) => {
+      const builder: Record<string, unknown> = {};
+      builder.select = () => builder;
+      builder.eq = () => builder;
+      builder.in = () => builder;
+      builder.gte = () => builder;
+      builder.lte = () => builder;
+      builder.or = () => builder;
+      builder.order = () => builder;
+      builder.range = async () => table === "daily_reports"
+        ? { data: [{ id: "r1", report_date: "2026-09-01", account_id: "other-account", script_author_user_id: userId, video_editor_user_id: null, operator_user_id: null, is_void: false }], error: null }
+        : { data: [], error: null };
+      builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
+      builder.maybeSingle = async () => ({ data: table === "profiles" ? { name: "作者" } : null, error: null });
+      return builder;
+    } }),
     loadWorks: async (args: { author: unknown }) => { received = args.author; return { works: [] }; },
   };
   const res = await buildAuthorWorksResponse(new NextRequest(`https://dydata.cc/api/admin/content/author?userId=${userId}`), deps as never);
   assert.equal(res.status, 200);
   assert.deepEqual(received, { userId, name: "作者", roles: ["writer"] });
+});
+
+test("文案、达人、运营的岗位事实分别得到原岗位值，兼任保留多岗位", async () => {
+  for (const roles of [["writer"], ["talent"], ["operator"], ["writer", "talent", "operator"]]) {
+    let received: unknown;
+    const signed = [{ id: "r1", report_date: "2026-09-01", account_id: "other-account",
+      script_author_user_id: roles.includes("writer") ? userId : null,
+      operator_user_id: roles.includes("operator") ? userId : null }];
+    const ownAccounts = roles.includes("talent") ? [{ id: "own-account", profile_id: userId }] : [];
+    const base = dependencies();
+    const res = await buildAuthorWorksResponse(new NextRequest(`https://dydata.cc/api/admin/content/author?userId=${userId}`), {
+      ...(base.deps as object),
+      createClient: () => ({ from(table: string) {
+        assert.ok(["profiles", "accounts", "daily_reports"].includes(table));
+        let ownedQuery = false;
+        const builder: Record<string, unknown> = {};
+        for (const name of ["select", "eq", "gte", "lte", "or", "order"]) builder[name] = () => builder;
+        builder.in = (field: string) => { if (field === "account_id") ownedQuery = true; return builder; };
+        builder.range = async () => ({ data: ownedQuery ? [{ id: "r2", account_id: "own-account" }] : signed, error: null });
+        builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: ownAccounts, error: null }).then(resolve);
+        builder.maybeSingle = async () => ({ data: { name: "作者" }, error: null });
+        return builder;
+      } }),
+      loadWorks: async (args: { author: { roles: string[] } }) => { received = args.author.roles; return { works: [] }; },
+    } as never);
+    assert.equal(res.status, 200);
+    assert.deepEqual(received, roles);
+  }
 });

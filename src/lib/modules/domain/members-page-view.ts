@@ -1,7 +1,7 @@
 import { formatShanghaiDateOnly } from "@/lib/business-time";
 import { getAdminExemptionCategoryLabel } from "@/lib/exemption-category";
 import type { ProfileSummary, TeamOption } from "@/lib/modules/types";
-import type { WorkGroupRow, WorkGroupRosterMember } from "@/lib/work-groups";
+import type { LeaderGroupRow as WorkGroupRow, LeaderGroupRosterMember as WorkGroupRosterMember } from "@/lib/collaboration/leader-groups";
 
 /**
  * 成员管理页的「说法」：标题、待处理那一行、登录时间、小队位置。纯函数，便于单测。
@@ -64,7 +64,7 @@ export function describeLastLogin(value: string | null | undefined, now: Date = 
   return { text: `${days} 天前`, stale: false };
 }
 
-const WORK_GROUP_KIND_LABEL: Record<string, string> = { writer: "文案", talent: "达人", operator: "运营" };
+const WORK_GROUP_KIND_LABEL: Record<string, string> = { leader: "组长" };
 
 export function workGroupLabel(group: Pick<WorkGroupRow, "name" | "kind"> | null | undefined) {
   if (!group) return null;
@@ -72,18 +72,18 @@ export function workGroupLabel(group: Pick<WorkGroupRow, "name" | "kind"> | null
   return kind ? `${group.name}（${kind}）` : group.name;
 }
 
-/** 一个人所在的小队：工种小队在前，运营小队在后；都没有返回空数组 */
+/** 一个人所在的组长组；没有归属返回空数组。 */
 export function memberWorkGroupNames(
   memberId: string,
-  roster: Pick<WorkGroupRosterMember, "id" | "peerGroupId" | "operatorGroupId">[],
+  roster: Array<Pick<WorkGroupRosterMember, "id" | "leaderId">>,
   groups: Pick<WorkGroupRow, "id" | "name" | "kind">[],
 ): string[] {
   const entry = roster.find((item) => item.id === memberId);
   if (!entry) return [];
-  return [entry.peerGroupId, entry.operatorGroupId]
-    .map((groupId) => (groupId ? groups.find((group) => group.id === groupId) : null))
-    .map((group) => workGroupLabel(group))
-    .filter((label): label is string => Boolean(label));
+  const leaderId = entry.leaderId ?? null;
+  const group = leaderId ? groups.find((item) => item.id === leaderId) : null;
+  const label = workGroupLabel(group);
+  return label ? [label] : [];
 }
 
 const EXEMPTION_SPAN_LABEL: Record<string, string> = {

@@ -3,9 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
-import { describeAssignSuccess } from "./work-group-membership-copy";
-import { resolveWorkGroupAssignOutcome } from "@/lib/work-group-assign-outcome";
-
 const workbenchSource = [
   "src/app/(app)/admin/collaboration/collaboration-workbench.tsx",
   "src/app/(app)/admin/collaboration/collaboration-workbench-toolbar.tsx",
@@ -121,111 +118,32 @@ test("P3.4b: 档案卡的岗位视角只有一个来源，预取与打开必须�
   assert.doesNotMatch(workbenchSource, /activeTab=\{tab\}/);
 });
 
-test("P4.1 & P4.2: 管理小队抽屉只读展示成员并保留建/改/删结构管理", () => {
+test("P4.1 & P4.2: 组长分组兼容视图只读，旧小队结构写入口已停用", () => {
   assert.match(manageDrawerSource, /WorkGroupManageDrawer/);
-  assert.match(manageDrawerSource, /新建小队/);
-  assert.match(manageDrawerSource, /删除小队/);
-  assert.match(manageDrawerSource, /确认删除/);
-  assert.match(manageDrawerSource, /成员小队调整请到成员管理/);
-  assert.match(manageDrawerSource, /createWorkGroupAction\(/);
-  assert.match(manageDrawerSource, /renameWorkGroupAction\(/);
-  assert.match(manageDrawerSource, /deleteWorkGroupAction\(/);
-  assert.doesNotMatch(manageDrawerSource, /assignWorkGroupMembersAction\(/);
-  assert.doesNotMatch(manageDrawerSource, /unassignWorkGroupMemberAction\(/);
+  assert.match(manageDrawerSource, /组长分组/);
+  assert.match(manageDrawerSource, /分组名称由组长姓名自动生成/);
+  assert.doesNotMatch(manageDrawerSource, /新建小队|删除小队|确认删除/);
   assert.doesNotMatch(manageDrawerSource, /NEXT_PUBLIC_DYDATA_BACKEND/);
 });
 
-test("P4.3: 成员详情抽屉整合工种小队与运营小队两处归属，且单人换组提示带出原小队名", () => {
-  assert.match(modulesContentSource, /工种小队/);
-  assert.match(modulesContentSource, /运营小队/);
-  assert.match(modulesContentSource, /handleAssignPeerGroup/);
-  assert.match(modulesContentSource, /handleAssignOperatorGroup/);
-  assert.match(modulesContentSource, /assignWorkGroupMemberAction/);
-  assert.match(modulesContentSource, /unassignWorkGroupMemberAction/);
-
-  // 单人换组要提示「已从 A 移入 B」，必须把服务端返回的原小队名透传进文案函数；
-  // 漏传则退化成「已分配至 X」，操作人会以为这个人同时挂在两个组里。
-  // 改为「注入服务端结果 → 断言最终文案」的行为测试：两个单人入口（工种小队 / 运营小队）
-  // 共用同一条判定，逐个入口跑一遍即可，不再用源码出现次数锁定。
-  for (const entry of ["writer_peer", "operator"] as const) {
-    const outcome = resolveWorkGroupAssignOutcome(entry, {
-      ok: true,
-      value: { replacedGroupName: "达人一组" },
-    });
-    assert.deepEqual(outcome, { kind: "success", replacedGroupName: "达人一组" });
-    assert.equal(
-      describeAssignSuccess({
-        groupName: "文案二组",
-        replacedGroupName: outcome.kind === "success" ? outcome.replacedGroupName : null,
-      }),
-      "已从「达人一组」移入「文案二组」",
-      `${entry} 入口必须把服务端原小队名带进提示`,
-    );
-  }
-
-  // 服务端没返回原小队名时退化为「已分配至 X」，不能凭空编出原组名
-  const plainOutcome = resolveWorkGroupAssignOutcome("writer_peer", {
-    ok: true,
-    value: { replacedGroupName: null },
-  });
-  assert.equal(plainOutcome.kind, "success");
-  assert.equal(
-    describeAssignSuccess({
-      groupName: "文案二组",
-      replacedGroupName: plainOutcome.kind === "success" ? plainOutcome.replacedGroupName : null,
-    }),
-    "已分配至「文案二组」",
-  );
-
-  // 失败时按入口给出各自的标题，并把服务端原因透传为描述
-  assert.deepEqual(resolveWorkGroupAssignOutcome("writer_peer", { ok: false, message: "跨公司成员不可加入" }), {
-    kind: "error",
-    title: "分配小队失败",
-    description: "跨公司成员不可加入",
-  });
-  assert.deepEqual(resolveWorkGroupAssignOutcome("operator", { ok: false, message: "该成员无团队归属" }), {
-    kind: "error",
-    title: "分配运营小队失败",
-    description: "该成员无团队归属",
-  });
+test("P4.3: 成员管理只读显示所属组长，不再提交旧归属字段", () => {
+  assert.match(modulesContentSource, /所属组/);
+  assert.doesNotMatch(modulesContentSource, /handleAssignPeerGroup|handleAssignOperatorGroup|assignWorkGroupMemberAction|unassignWorkGroupMemberAction/);
+  assert.doesNotMatch(modulesContentSource, /work_peer_group_id|work_operator_group_id/);
 });
 
-test("P5.1: 工种只写文案/达人/运营，小队名下灰字统一写成「X小队 · N 人」", () => {
-  assert.match(listTabSource, /WorkGroupKindBadge/);
-  assert.match(
-    listTabSource,
-    /return kind === "writer" \? "文案" : kind === "talent" \? "达人" : "运营"/,
-  );
-  assert.match(listTabSource, /`\$\{workGroupKindLabel\(row\.kind\)\}小队 · \$\{row\.memberCount\} 人`/);
+test("P5.1: 小队视图由组长形成，不再按岗位拆组", () => {
+  assert.match(listTabSource, /kind === "leader" \? "组长"/);
+  assert.doesNotMatch(listTabSource, /新建小队|文案小队|达人小队|运营小队/);
 });
 
-test("P5.2: 小队抽屉操作采用静默更新（零 router.refresh 白屏刷新）且工种选择走统一 Select 组件", () => {
-  // 1. 抽屉内部所有操作均采用就地静默更新，杜绝 router.refresh() 导致的整页白屏重载
-  // 结构性断言：抽屉根本不该引入路由能力，比只查一个 refresh 调用更难绕过
+test("P5.2: 旧小队抽屉没有结构写操作", () => {
   assert.doesNotMatch(manageDrawerSource, /next\/navigation/);
-  assert.doesNotMatch(manageDrawerSource, /router\.refresh\(\)/);
-
-  // 2. 新建小队表单工种类型采用统一 Select 组件，去除技术英文代号
-  assert.match(manageDrawerSource, /<Select/);
-  assert.match(manageDrawerSource, /文案岗位/);
-  assert.match(manageDrawerSource, /达人岗位/);
-  assert.match(manageDrawerSource, /运营岗位/);
-  assert.doesNotMatch(manageDrawerSource, /\(writer\)/);
-  assert.doesNotMatch(manageDrawerSource, /\(talent\)/);
-  assert.doesNotMatch(manageDrawerSource, /\(operator\)/);
+  assert.doesNotMatch(manageDrawerSource, /createWorkGroupAction|renameWorkGroupAction|deleteWorkGroupAction|<Select/);
 });
 
-test("编制抽屉未保存防误关保护与小队双击就地改名", () => {
-  // 1. 脏状态判定：新建表单输入队名时触发拦截
-  assert.match(manageDrawerSource, /isDirty\s*=/);
-  assert.match(manageDrawerSource, /showCreateForm && newGroupName\.trim\(\)\.length > 0/);
-  assert.match(manageDrawerSource, /animate-shake-horizontal/);
-  assert.match(manageDrawerSource, /handleForceClose/);
-
-  // 2. 双击或点击队名触发改名，且支持 Enter 保存与 Escape 取消
-  assert.match(manageDrawerSource, /onDoubleClick=\{\(\) => handleStartRename\(group\)\}/);
-  assert.match(manageDrawerSource, /e\.key === "Enter"/);
-  assert.match(manageDrawerSource, /e\.key === "Escape"/);
+test("编制抽屉不再提供旧小队创建或改名", () => {
+  assert.doesNotMatch(manageDrawerSource, /isDirty\s*=|handleForceClose|handleStartRename|新建小队|双击/);
 });
 
 test("个人档案卡行情带穿透示能与作品明细滚动阴影", () => {

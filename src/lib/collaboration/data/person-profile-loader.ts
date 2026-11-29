@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EvaluationStandards } from "@/lib/evaluation-standards";
 
 import { assertSupabaseQuerySucceeded } from "@/lib/supabase/query-error";
-import { isWorkGroupSchemaMissing, loadWorkGroupDirectory } from "@/lib/work-groups";
+import { isLeaderGroupSchemaMissing, loadLeaderGroupDirectory } from "@/lib/collaboration/leader-groups";
 import {
   buildMonthSummary,
   buildMonthlyTrend,
@@ -34,7 +34,7 @@ export type PersonProfileData = {
     userId: string;
     name: string;
     teamName: string | null;
-    /** 工种小队名；小队未上线或无归属时为空数组（页面只显示团队名）。 */
+    /** 组长自动生成的所属组名；新结构未上线或无归属时为空数组。 */
     workGroupNames: string[];
     membershipStatus: string | null;
     roles: Record<PersonProfileRole, boolean>;
@@ -50,21 +50,20 @@ type ProfileRow = {
   name: string | null;
   team_id: string | null;
   membership_status: string | null;
-  work_peer_group_id?: string | null;
-  work_operator_group_id?: string | null;
+  work_leader_id?: string | null;
 };
 
 const PROFILE_FIELDS = "id, name, team_id, membership_status";
-const PROFILE_FIELDS_WITH_WORK_GROUPS = `${PROFILE_FIELDS}, work_peer_group_id, work_operator_group_id`;
+const PROFILE_FIELDS_WITH_LEADER = `${PROFILE_FIELDS}, work_leader_id`;
 
-/** 带小队归属的读列；库还没跑 work_groups migration 时退回首列，不把整页打挂。 */
+/** 带组长归属的读列；库还没跑新 migration 时退回首列，不把整页打挂。 */
 async function loadProfileRow(supabase: SupabaseClient, targetUserId: string) {
   const primary = await supabase
     .from("profiles")
-    .select(PROFILE_FIELDS_WITH_WORK_GROUPS)
+    .select(PROFILE_FIELDS_WITH_LEADER)
     .eq("id", targetUserId)
     .maybeSingle();
-  if (!primary.error || !isWorkGroupSchemaMissing(primary.error)) {
+  if (!primary.error || !isLeaderGroupSchemaMissing(primary.error)) {
     assertSupabaseQuerySucceeded(primary.error, "加载成员资料失败");
     return (primary.data as unknown as ProfileRow | null) ?? null;
   }
@@ -153,7 +152,7 @@ export async function loadPersonProfileData(input: {
         })
     : Promise.resolve(null);
   const workGroupsPromise = profile.team_id
-    ? loadWorkGroupDirectory(supabase, { teamIds: [profile.team_id] })
+    ? loadLeaderGroupDirectory(supabase, { teamIds: [profile.team_id] })
     : Promise.resolve(null);
 
   const [signedRows, talentRows] = await Promise.all([
@@ -202,13 +201,8 @@ export async function loadPersonProfileData(input: {
   const monthWorks = works.filter(
     (work) => work.workDate >= currentRange.start && work.workDate <= currentRange.end,
   );
-  const workGroupNames = workGroups
-    ? workGroups.groups
-        .filter(
-          (group) => group.id === profile.work_peer_group_id || group.id === profile.work_operator_group_id,
-        )
-        .map((group) => group.name)
-    : [];
+  const groupId = workGroups?.roster.find((member) => member.id === targetUserId)?.leaderId;
+  const workGroupNames = workGroups?.groups.filter((group) => group.id === groupId).map((group) => group.name) ?? [];
 
   return {
     person: {

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { loadWriterCertifications } from "@/lib/writer-certifications";
-import { loadWorkGroupDirectory } from "@/lib/work-groups";
+import { loadLeaderGroupDirectory } from "@/lib/collaboration/leader-groups";
 import { getCollaborationWorkDate, unique } from "../domain/report-rules";
 import { STATS_START_DATE } from "../domain/types";
 import type {
@@ -156,7 +156,7 @@ export async function loadCollaborationMonthDataset(input: {
     : Promise.resolve([]);
   const workGroupTeamIds = input.workGroupTeamIds;
   const workGroupsPromise = workGroupTeamIds
-    ? measureAsync("collaboration.workGroups", () => loadWorkGroupDirectory(input.supabase, {
+    ? measureAsync("collaboration.leaderGroups", () => loadLeaderGroupDirectory(input.supabase, {
         teamIds: workGroupTeamIds,
         includeRoster: input.includeWorkGroupRoster,
       }))

@@ -1,4 +1,4 @@
-import type { WorkGroupDirectory, WorkGroupKind } from "@/lib/work-groups";
+import type { LeaderGroupDirectory, LeaderGroupKind, LeaderGroupRoleLabel } from "@/lib/collaboration/leader-groups";
 import type {
   ContentQualitySummary,
   WorkContentQuality,
@@ -36,9 +36,8 @@ export type CollaborationProfile = {
   id: string;
   name: string | null;
   team_id: string | null;
-  /** 工种小队归属（文案/达人二选一，运营可兼任）；与 `work_groups` 同源，仅用于展示分组，不参与权限。 */
-  work_peer_group_id?: string | null;
-  work_operator_group_id?: string | null;
+  /** 组长归属；只用于协作展示，不参与权限和数据范围。 */
+  work_leader_id?: string | null;
   /** 认证候选过滤所需的在职状态与公司角色；随主查一并返回，不新增取数。 */
   membership_status?: string | null;
   role?: string | null;
@@ -94,8 +93,8 @@ export type CollaborationMonthDataset = {
   accounts: CollaborationAccount[];
   /** 可见范围（带入 resolveCollaborationScope 解析结果）：组详情只出范围成员；组员在数据管理可读本公司。 */
   visibleUserIds?: string[];
-  /** 工种小队目录；只在需要「按团队」时加载，恒定两次查询，不随小队数量增长。 */
-  workGroups?: WorkGroupDirectory;
+  /** 按组长自动生成的分组目录。 */
+  workGroups?: LeaderGroupDirectory;
   /** 每视频最新 24h 快照的绩效字段；岗位与按团队共用同一最新快照聚合。 */
   videoSnapshots?: Map<string, VideoSnapshotMetrics>;
   videoTopicTags?: ContentQualityTopicContext;
@@ -185,6 +184,8 @@ export type WorkGroupPerformanceMetrics = {
 export type WorkGroupMemberRow = {
   userId: string;
   name: string;
+  roleLabels?: LeaderGroupRoleLabel[];
+  isLeader?: boolean;
   /** 文案和达人小队计算作品级内容质量，运营小队保持 null。 */
   contentQuality: ContentQualitySummary | null;
 } & WorkGroupPerformanceMetrics;
@@ -195,7 +196,8 @@ export type WorkGroupAggregate = WorkGroupPerformanceMetrics;
 export type WorkGroupSummaryRow = {
   id: string;
   name: string;
-  kind: WorkGroupKind;
+  kind: LeaderGroupKind;
+  leaderId?: string;
   teamId: string;
   /** 可见范围内的小队人数：与 `members` 行数严格相等，不出现「人数 5 / 只出 2 行」。 */
   memberCount: number;
@@ -211,10 +213,17 @@ export type WorkGroupDetailView = {
 };
 
 export type WorkGroupViews = {
-  /** false = 库还没跑 work_groups migration，按团队模式应显示「尚未上线」而不是空列表。 */
+  /** false = 库还没跑组长分组 migration，按团队模式应显示「尚未上线」而不是空列表。 */
   ready: boolean;
   groups: WorkGroupSummaryRow[];
   details: WorkGroupDetailView[];
+  ungrouped?: Array<{
+    userId: string;
+    name: string;
+    teamId: string | null;
+    leaderId: string | null;
+    roleLabels: LeaderGroupRoleLabel[];
+  }>;
 };
 
 export class CollaborationNotFoundError extends Error {}

@@ -4,7 +4,6 @@ import { createCloudBaseDataClient } from "@/lib/cloudbase/data-client";
 import { NextRequest } from "next/server";
 import { saveOwnProfileName } from "@/lib/account-updates";
 import { handleSetModelEnabled } from "@/lib/ai-config/batch-actions";
-import { renameWorkGroup } from "@/lib/work-groups";
 import { toggleTopicLibrary } from "@/lib/topics/library";
 import { buildAiConfigResponse } from "./admin/ai-config/route";
 import { buildExecuteToolResponse } from "./admin/execute-tool/route";
@@ -116,14 +115,6 @@ function rollbackDatabase(row: Row) {
     },
   });
 }
-
-test("小队改名审计失败且回滚命中零行：明确回滚未完成，不能声称已回滚", async () => {
-  const result = await renameWorkGroup(rollbackDatabase({ id: "group-1", team_id: "team-1", name: "旧小队", kind: "writer" }), {
-    actorId: "owner-1", actorTeamId: "team-1", groupId: "group-1", name: "新小队",
-  });
-  assert.equal(result.ok, false);
-  if (!result.ok) assert.match(result.message, /回滚未完成/);
-});
 
 test("旧库兼容选题移出遇到审计失败且回滚零行：明确回滚未完成", async (context) => {
   context.mock.method(console, "error", () => {});

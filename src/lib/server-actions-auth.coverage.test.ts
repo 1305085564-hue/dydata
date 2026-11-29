@@ -12,17 +12,21 @@ const guards = new Map([
   ["src/lib/admin-auth.ts#requireAdminActor", "管理权限入口"],
   ["src/lib/admin-auth.ts#requireAdminContext", "管理权限和范围入口"],
   ["src/lib/cloudbase/auth-client.ts#getUser", "本人连接的会话验证包含在职状态检查"],
-  ["src/app/(app)/admin/collaboration/work-group-write.ts#runWorkGroupAction", "受审计的统一小队写入口，服务端注入 resolveContext，检查管理角色和可信团队"],
   ["src/app/(app)/admin/modules/work-group-member-write.ts#assignMemberWorkGroupForManagement", "受审计的统一成员小队入口，服务端注入权限上下文并校验目标归属"],
   ["src/app/(app)/admin/modules/work-group-member-write.ts#unassignMemberWorkGroupForManagement", "同上，解除归属也校验管理角色与目标团队"],
+  ["src/app/(app)/admin/modules/work-group-member-write.ts#assignMemberLeaderBatchForManagement", "统一批量组长分配服务，检查固定权限，数据库原子校验同公司和在职"],
 ]);
 const exemptions = new Map([
   ["src/app/(auth)/login/page.tsx#inline:loginAction", "公开登录入口，以账号密码认证，在职状态由 CloudBase 登录验证"],
   ["src/app/(auth)/register/page.tsx#inline:registerAction", "公开员工注册入口，固定角色、服务端注册事务校验，不接收管理角色"],
   ["src/lib/account-actions.ts#signOut", "仅撤销本人会话与截图 Cookie；未登录或归档仍应允许退出"],
-  ...["assignWorkGroupMemberAction", "unassignWorkGroupMemberAction", "assignWorkGroupMembersAction"].map((name) => [
+  ...["assignWorkGroupMemberAction", "unassignWorkGroupMemberAction"].map((name) => [
+    `src/app/(app)/admin/modules/work-group-member-actions.ts#${name}`,
+    "成员管理旧入口已停用，无条件返回 410 且不读写数据",
+  ] as const),
+  ...["createWorkGroupAction", "renameWorkGroupAction", "deleteWorkGroupAction"].map((name) => [
     `src/app/(app)/admin/collaboration/work-group-actions.ts#${name}`,
-    "已退役入口，无条件返回 403，不读写数据",
+    "旧小队结构管理入口已停用，无条件拒绝且不读写数据",
   ] as const),
 ]);
 

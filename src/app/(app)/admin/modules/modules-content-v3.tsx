@@ -41,13 +41,6 @@ import {
   rejectJoinRequestAction,
 } from "../join-request-actions";
 
-import {
-  assignWorkGroupMemberAction,
-  unassignWorkGroupMemberAction,
-} from "./work-group-member-actions";
-import { describeAssignSuccess } from "../collaboration/work-group-membership-copy";
-import { resolveWorkGroupAssignOutcome } from "@/lib/work-group-assign-outcome";
-
 import { useMemberAiActions } from "./member-ai-actions";
 
 import { ALL_TEAMS_ID, getVisibleTeamOptions, resolveSelectedTeamAfterTeamDelete, type TeamViewTeamOption } from "@/lib/modules/domain/team-view-logic";
@@ -174,7 +167,6 @@ export function AdminModulesContentV3({
     setRestoredFocusId,
     localWorkGroups,
     localWorkGroupRoster,
-    setLocalWorkGroupRoster,
     activeMemberId,
     setActiveMemberId,
     draftPermissions,
@@ -185,11 +177,7 @@ export function AdminModulesContentV3({
     activeMember,
     activeMemberIsReadOnly,
     activeMemberCompanyRole,
-    activeMemberRoster,
     activeMemberPeerGroup,
-    activeMemberOperatorGroup,
-    availablePeerGroups,
-    availableOperatorGroups,
     replaceWorkspaceUrl,
     showUnassigned,
     openMemberDrawer,
@@ -214,7 +202,7 @@ export function AdminModulesContentV3({
     (canManageCompany || (canEditTeamMembers && activeMemberCompanyRole === "member"));
   const canManageActiveMemberAccount = Boolean(activeMember) && !activeMemberIsReadOnly &&
     (canManageCompany || (canManageMembers && activeMemberCompanyRole === "member"));
-  const canEditWorkGroups = canManageActiveMemberAccount;
+  // 组长归属只在协作管理页调整，成员管理页只显示结果。
 
   // --- ACTIONS ---
 
@@ -277,149 +265,6 @@ export function AdminModulesContentV3({
         feedbackToast.error("调配团队失败", { description: res.error });
       } else {
         feedbackToast.success(teamId ? `已调配至 ${targetTeamName}` : "已移出当前团队");
-        router.refresh();
-      }
-    });
-  };
-
-  const handleAssignPeerGroup = (targetGroupId: string) => {
-    if (!activeMember) return;
-    const currentGroupId = activeMemberRoster?.peerGroupId ?? null;
-    if (currentGroupId === targetGroupId) return;
-
-    const previousRoster = localWorkGroupRoster;
-    const targetGroup = localWorkGroups.find((g) => g.id === targetGroupId);
-
-    // Optimistic update
-    setLocalWorkGroupRoster((prev) => {
-      const exists = prev.some((m) => m.id === activeMember.id);
-      if (!exists) {
-        if (targetGroupId === "__none__" || !targetGroup) return prev;
-        return [
-          ...prev,
-          {
-            id: activeMember.id,
-            name: activeMember.name,
-            teamId: activeMember.team_id ?? null,
-            peerGroupId: targetGroup.id,
-            operatorGroupId: null,
-          },
-        ];
-      }
-      return prev.map((m) => {
-        if (m.id !== activeMember.id) return m;
-        return {
-          ...m,
-          peerGroupId: targetGroupId === "__none__" ? null : targetGroupId,
-        };
-      });
-    });
-
-    startTransition(async () => {
-      if (targetGroupId === "__none__") {
-        if (!currentGroupId) return;
-        const unassignRes = await unassignWorkGroupMemberAction({
-          groupId: currentGroupId,
-          userId: activeMember.id,
-        });
-        if (!unassignRes.ok) {
-          setLocalWorkGroupRoster(previousRoster);
-          feedbackToast.error("取消原小队失败", { description: unassignRes.message });
-          return;
-        }
-        feedbackToast.success("已移除工种小队");
-        router.refresh();
-        return;
-      }
-
-      // 换组（含文案↔达人）由服务端一次原子替换：原先「先取消再分配」的两步，
-      // 一旦第二步失败成员就丢了原归属，且与小队抽屉的行为不一致。
-      const assignRes = await assignWorkGroupMemberAction({
-        groupId: targetGroupId,
-        userId: activeMember.id,
-      });
-      const assignOutcome = resolveWorkGroupAssignOutcome("writer_peer", assignRes);
-      if (assignOutcome.kind === "error") {
-        setLocalWorkGroupRoster(previousRoster);
-        feedbackToast.error(assignOutcome.title, { description: assignOutcome.description });
-      } else {
-        feedbackToast.success(
-          describeAssignSuccess({
-            groupName: targetGroup?.name ?? "小队",
-            replacedGroupName: assignOutcome.replacedGroupName,
-          }),
-        );
-        router.refresh();
-      }
-    });
-  };
-
-  const handleAssignOperatorGroup = (targetGroupId: string) => {
-    if (!activeMember) return;
-    const currentGroupId = activeMemberRoster?.operatorGroupId ?? null;
-    if (currentGroupId === targetGroupId) return;
-
-    const previousRoster = localWorkGroupRoster;
-    const targetGroup = localWorkGroups.find((g) => g.id === targetGroupId);
-
-    // Optimistic update
-    setLocalWorkGroupRoster((prev) => {
-      const exists = prev.some((m) => m.id === activeMember.id);
-      if (!exists) {
-        if (targetGroupId === "__none__" || !targetGroup) return prev;
-        return [
-          ...prev,
-          {
-            id: activeMember.id,
-            name: activeMember.name,
-            teamId: activeMember.team_id ?? null,
-            peerGroupId: null,
-            operatorGroupId: targetGroup.id,
-          },
-        ];
-      }
-      return prev.map((m) => {
-        if (m.id !== activeMember.id) return m;
-        return {
-          ...m,
-          operatorGroupId: targetGroupId === "__none__" ? null : targetGroupId,
-        };
-      });
-    });
-
-    startTransition(async () => {
-      if (targetGroupId === "__none__") {
-        if (!currentGroupId) return;
-        const unassignRes = await unassignWorkGroupMemberAction({
-          groupId: currentGroupId,
-          userId: activeMember.id,
-        });
-        if (!unassignRes.ok) {
-          setLocalWorkGroupRoster(previousRoster);
-          feedbackToast.error("取消原运营小队失败", { description: unassignRes.message });
-          return;
-        }
-        feedbackToast.success("已移除运营小队");
-        router.refresh();
-        return;
-      }
-
-      // 与工种小队同一套：换运营组由服务端原子替换，不先手动取消。
-      const assignRes = await assignWorkGroupMemberAction({
-        groupId: targetGroupId,
-        userId: activeMember.id,
-      });
-      const assignOutcome = resolveWorkGroupAssignOutcome("operator", assignRes);
-      if (assignOutcome.kind === "error") {
-        setLocalWorkGroupRoster(previousRoster);
-        feedbackToast.error(assignOutcome.title, { description: assignOutcome.description });
-      } else {
-        feedbackToast.success(
-          describeAssignSuccess({
-            groupName: targetGroup?.name ?? "小队",
-            replacedGroupName: assignOutcome.replacedGroupName,
-          }),
-        );
         router.refresh();
       }
     });
@@ -917,20 +762,14 @@ export function AdminModulesContentV3({
         closeMemberDrawer={closeMemberDrawer}
         currentCompanyRole={currentCompanyRole}
         canEditActiveMemberTeam={canEditActiveMemberTeam}
-        canEditWorkGroups={canEditWorkGroups}
         canManageCompany={canManageCompany}
         canManageActiveMemberAccount={canManageActiveMemberAccount}
         localTeams={localTeams}
         activeMemberPeerGroup={activeMemberPeerGroup}
-        activeMemberOperatorGroup={activeMemberOperatorGroup}
-        availablePeerGroups={availablePeerGroups}
-        availableOperatorGroups={availableOperatorGroups}
         activeMemberExemptionState={activeMemberExemptionState}
         isPermanentSubmitting={isPermanentSubmitting}
         draftPermissions={draftPermissions}
         handleTransferMemberTeam={handleTransferMemberTeam}
-        handleAssignPeerGroup={handleAssignPeerGroup}
-        handleAssignOperatorGroup={handleAssignOperatorGroup}
         handleRoleChangeClick={handleRoleChangeClick}
         setClearPermanentTarget={(member) => setClearPermanentTarget(member)}
         setSetPermanentTarget={(member) => setSetPermanentTarget(member)}

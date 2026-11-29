@@ -5,88 +5,80 @@ import { revalidatePath } from "next/cache";
 
 import { getCurrentPermissionContext } from "@/lib/current-permission-context";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+
 import {
-  createWorkGroup,
-  deleteWorkGroup,
-  renameWorkGroup,
-} from "@/lib/work-groups";
+  assignMemberWorkGroupForManagement,
+  assignMemberLeaderBatchForManagement,
+  unassignMemberWorkGroupForManagement,
+  type MemberWorkGroupWriteDeps,
+} from "../modules/work-group-member-write";
+import type { AuthenticatedLeaderGroupRpcClient } from "@/lib/collaboration/leader-groups";
 
-import { runWorkGroupAction, WORK_GROUPS_REVALIDATE_PATH, type WorkGroupWriteDeps } from "./work-group-write";
-
-/**
- * 协作管理的小队结构写入口。成员归属改动统一由成员管理 RPC 承接。
- */
-
-const deps: WorkGroupWriteDeps = {
-  resolveContext: getCurrentPermissionContext,
-  createSupabase: createAdminClient,
-  revalidate: () => revalidatePath(WORK_GROUPS_REVALIDATE_PATH),
+const deps: MemberWorkGroupWriteDeps = {
+  resolvePermissionContext: () => getCurrentPermissionContext("company", null),
+  createAdminClient,
+  createAuthenticatedClient: async () => (await createClient()) as unknown as AuthenticatedLeaderGroupRpcClient,
 };
 
-const MEMBER_MANAGEMENT_ONLY = {
+const DISABLED = {
   ok: false as const,
-  status: 403 as const,
-  message: "请在成员管理中调整小队",
+  status: 410 as const,
+  message: "旧小队入口已停用，请在组长分组面板调整归属",
+  code: "LEGACY_WORK_GROUP_DISABLED" as const,
 };
 
-export async function createWorkGroupAction(input: { name: string; kind: string }) {
-  if (!input) return { ok: false as const, status: 400, message: "小队参数格式不正确" };
-  return runWorkGroupAction(
-    {
-      run: (context) =>
-        createWorkGroup(context.supabase, {
-          actorId: context.actorId,
-          actorTeamId: context.teamId,
-          name: input.name,
-          kind: input.kind,
-        }),
-    },
-    deps,
-  );
-}
-
-export async function renameWorkGroupAction(input: { groupId: string; name: string }) {
-  if (!input || !validActionIds(input.groupId)) return { ok: false as const, status: 400, message: "小队编号格式不正确" };
-  return runWorkGroupAction(
-    {
-      run: (context) =>
-        renameWorkGroup(context.supabase, {
-          actorId: context.actorId,
-          actorTeamId: context.teamId,
-          groupId: input.groupId,
-          name: input.name,
-        }),
-    },
-    deps,
-  );
-}
-
-export async function deleteWorkGroupAction(input: { groupId: string }) {
-  if (!input || !validActionIds(input.groupId)) return { ok: false as const, status: 400, message: "小队编号格式不正确" };
-  return runWorkGroupAction(
-    {
-      run: (context) =>
-        deleteWorkGroup(context.supabase, {
-          actorId: context.actorId,
-          actorTeamId: context.teamId,
-          groupId: input.groupId,
-        }),
-    },
-    deps,
-  );
-}
-
-export async function assignWorkGroupMemberAction(_input: { groupId: string; userId: string }) {
+export async function createWorkGroupAction(_input: { name: string; kind: string }) {
   void _input;
-  return MEMBER_MANAGEMENT_ONLY;
+  return DISABLED;
 }
 
-export async function unassignWorkGroupMemberAction(_input: { groupId: string; userId: string }) {
+export async function renameWorkGroupAction(_input: { groupId: string; name: string }) {
   void _input;
-  return MEMBER_MANAGEMENT_ONLY;
+  return DISABLED;
 }
 
-export async function assignWorkGroupMembersAction(_input: { groupId: string; userIds: string[] }) {
+export async function deleteWorkGroupAction(_input: { groupId: string }) {
   void _input;
-  return MEMBER_MANAGEMENT_ONLY;
+  return DISABLED;
+}
+
+export async function assignWorkGroupMemberAction(input: { groupId: string; userId: string }) {
+  if (!input || !validActionIds(input.groupId, input.userId)) return { ok: false as const, status: 400, message: "组长或成员编号格式不正确", code: "INVALID_INPUT" };
+  const result = await assignMemberWorkGroupForManagement(input, deps);
+  if (result.ok) {
+    revalidatePath("/admin/modules");
+    revalidatePath("/admin/collaboration");
+  }
+  return result;
+}
+
+export async function assignLeaderMembersAction(input: { leaderId: string; userIds: string[] }) {
+  if (!input || !validActionIds(input.leaderId) || !Array.isArray(input.userIds) || input.userIds.some((id) => !validActionIds(id))) {
+    return { ok: false as const, status: 400, message: "组长或成员编号格式不正确", code: "INVALID_INPUT" };
+  }
+  const result = await assignMemberLeaderBatchForManagement(input, deps);
+  if (result.ok) {
+    revalidatePath("/admin/modules");
+    revalidatePath("/admin/collaboration");
+  }
+  return result;
+}
+
+export async function unassignWorkGroupMemberAction(input: { groupId: string; userId: string }) {
+  if (!input || !validActionIds(input.groupId, input.userId)) return { ok: false as const, status: 400, message: "组长或成员编号格式不正确", code: "INVALID_INPUT" };
+  const result = await unassignMemberWorkGroupForManagement(input, deps);
+  if (result.ok) {
+    revalidatePath("/admin/modules");
+    revalidatePath("/admin/collaboration");
+  }
+  return result;
+}
+
+/** 现有协作界面的批量入参兼容别名，同样走唯一组长写入入口。 */
+export async function assignWorkGroupMembersAction(input: { groupId: string; userIds: string[] }) {
+  if (!input || !validActionIds(input.groupId) || !Array.isArray(input.userIds)) {
+    return { ok: false as const, status: 400, message: "组长或成员编号格式不正确", code: "INVALID_INPUT" };
+  }
+  return assignLeaderMembersAction({ leaderId: input.groupId, userIds: input.userIds });
 }

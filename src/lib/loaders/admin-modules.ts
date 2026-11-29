@@ -31,11 +31,8 @@ import {
 import { measureAsync } from "@/lib/perf";
 import { withTimeout } from "@/lib/timeout";
 import { getTeamOptions } from "@/lib/teams";
-import {
-  loadWorkGroupDirectory,
-  type WorkGroupRow,
-  type WorkGroupRosterMember,
-} from "@/lib/work-groups";
+import { loadLeaderGroupDirectory } from "@/lib/collaboration/leader-groups";
+import type { LeaderGroupRow, LeaderGroupRosterMember } from "@/lib/collaboration/leader-groups";
 import type { CompanyRole, Permissions, UserRole } from "@/types";
 
 import { formatShanghaiDateOnly, shiftDateOnly } from "@/lib/business-time";
@@ -123,8 +120,8 @@ export interface AdminModulesData {
   };
   orphanExemptionRequests: OrphanExemptionRequest[];
   orphanExemptionCount: number;
-  workGroups?: WorkGroupRow[];
-  workGroupRoster?: WorkGroupRosterMember[];
+  workGroups?: LeaderGroupRow[];
+  workGroupRoster?: LeaderGroupRosterMember[];
 }
 
 export type AdminModulesTeamManagementData = AdminModulesData["teamManagement"];
@@ -346,7 +343,7 @@ async function loadAdminModuleProfiles(
   const legacyBaseFields = "id, name, role, status, permissions, team_id, created_at";
   const exemptionFields = "exempt_type, exempt_start_date, exempt_end_date, exempt_reason, exemption_category";
   const lifecycleFields = "membership_status, archived_at, archived_by, archive_reason, archive_snapshot";
-  const variants = [
+  const baseVariants = [
     `${currentBaseFields}, ${exemptionFields}, ${lifecycleFields}`,
     `${currentBaseFields}, ${lifecycleFields}`,
     `${currentBaseFields}, ${exemptionFields}`,
@@ -361,6 +358,7 @@ async function loadAdminModuleProfiles(
     legacyBaseFields,
   ];
 
+  const variants = [...baseVariants.map((fields) => `${fields}, work_leader_id`), ...baseVariants];
   let lastError: { message?: string } | null = null;
   for (const select of variants) {
     const result = await readQueryPages((from, to, signal) => adminSupabase
@@ -387,6 +385,7 @@ async function loadAdminModuleProfiles(
         archive_reason: profile.archive_reason ?? null,
         archive_snapshot: profile.archive_snapshot ?? null,
         team_id: profile.team_id ?? null,
+        work_leader_id: profile.work_leader_id ?? null,
         exempt_type: profile.exempt_type ?? null,
         exempt_start_date: profile.exempt_start_date ?? null,
         exempt_end_date: profile.exempt_end_date ?? null,
@@ -405,6 +404,7 @@ async function loadAdminModuleProfiles(
         "exempt_reason",
         "exemption_category",
         "team_id",
+        "work_leader_id",
         "data_scope",
         "company_role",
       ].some((column) => result.error?.message?.includes(column));
@@ -648,7 +648,7 @@ export async function loadAdminModulesData({
       supabase: context.adminSupabase,
       scope: context.scope,
     }),
-    loadWorkGroupDirectory(context.adminSupabase, { teamIds: workGroupTeamIds }),
+    loadLeaderGroupDirectory(context.adminSupabase, { teamIds: workGroupTeamIds }),
   ]);
 
   return {

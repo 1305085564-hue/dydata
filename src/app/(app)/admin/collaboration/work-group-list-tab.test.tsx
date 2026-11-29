@@ -124,10 +124,10 @@ test("空态与未就绪态不出表格，文案随权限变化", () => {
   assert.equal(notReady.includes("<table"), false, "未就绪时不出表格");
 
   const emptyReadonly = renderList([]);
-  assert.ok(emptyReadonly.includes("团队负责人建好小队后"), "只读用户看到等负责人的说明");
+  assert.ok(emptyReadonly.includes("组长分组会在这里显示"), "只读用户看到组长分组说明");
 
   const emptyManageable = renderList([], true);
-  assert.ok(emptyManageable.includes("点右上角「管理小队」"), "可管理用户看到新建引导");
+  assert.ok(emptyManageable.includes("组长分组准备就绪后"), "可管理用户看到组长分组说明");
   assert.equal(emptyManageable.includes("<table"), false, "没有小队时不出表格");
 });
 

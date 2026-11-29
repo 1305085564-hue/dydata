@@ -9,7 +9,9 @@ import { AppError, toErrorResponse } from "@/lib/errors";
 import { createRequestContext } from "@/lib/request-context";
 import { observeRequest } from "@/lib/observability";
 import { withTimeout } from "@/lib/timeout";
-import { queryProfiles } from "@/lib/collaboration/data/reports";
+import { loadOwnedAccounts, queryProfiles, queryScopedReports } from "@/lib/collaboration/data/reports";
+import { formatShanghaiDateOnly } from "@/lib/business-time";
+import { STATS_START_DATE } from "@/lib/collaboration/domain/types";
 import type { AuthorWorksQueryParams } from "@/lib/content/author-works-domain";
 
 const dependencies = {
@@ -41,20 +43,34 @@ export async function buildAuthorWorksResponse(request: NextRequest, deps = depe
     const scope = await deps.resolveReadScope(client, permissionContext.scope);
     if (!scope.visibleUserIds.includes(userId)) throw new AppError({ message: "作者作品加载失败", code: "FORBIDDEN" });
     const result = await withTimeout(async () => {
-      const profile = await queryProfiles<{ name: string | null; work_peer_group_id?: string | null; work_operator_group_id?: string | null }>(
+      const profile = await queryProfiles<{ name: string | null }>(
         fields => client.from("profiles").select(fields).eq("id", userId).maybeSingle(),
       );
       if (profile.error) throw new AppError({ message: "作者作品加载失败", code: "DEPENDENCY_FAILED" });
       if (!profile.data) throw new AppError({ message: "作者作品加载失败", code: "NOT_FOUND" });
-      const groupIds = [profile.data.work_peer_group_id, profile.data.work_operator_group_id].filter((id): id is string => Boolean(id));
       const roles: ("writer" | "talent" | "operator")[] = [];
-      if (groupIds.length) {
-        const groups = await client.from("work_groups").select("kind").in("id", groupIds);
-        if (groups.error) throw new AppError({ message: "作者作品加载失败", code: "DEPENDENCY_FAILED" });
-        for (const group of groups.data ?? []) {
-          if (["writer", "talent", "operator"].includes(group.kind) && !roles.includes(group.kind)) roles.push(group.kind);
-        }
+      const today = formatShanghaiDateOnly();
+      const signedRows = await queryScopedReports({
+        supabase: client,
+        visibleUserIds: scope.visibleUserIds,
+        start: STATS_START_DATE,
+        end: today,
+        assignedUserId: userId,
+      });
+      if (signedRows.some((row) => row.script_author_user_id === userId)) roles.push("writer");
+      const ownAccounts = await loadOwnedAccounts(client, userId);
+      if (ownAccounts.length > 0) {
+        const talentRows = await queryScopedReports({
+          supabase: client,
+          visibleUserIds: scope.visibleUserIds,
+          start: STATS_START_DATE,
+          end: today,
+          accountIds: ownAccounts.map((account) => account.id),
+        });
+        if (talentRows.length > 0) roles.push("talent");
       }
+      const ownAccountIds = new Set(ownAccounts.map((account) => account.id));
+      if (signedRows.some((row) => row.operator_user_id === userId && !ownAccountIds.has(row.account_id))) roles.push("operator");
       return deps.loadWorks({ supabase: client, scope, permissionInfo: permissionContext.permissionInfo,
         perspective: "team", teamId: scope.teamId, author: { userId, name: profile.data.name ?? "未命名成员", roles },
         params: { userId, timeRange, sortField, sortDir, pageSize, page } as AuthorWorksQueryParams });

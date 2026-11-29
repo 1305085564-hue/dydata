@@ -7,7 +7,7 @@ import { resolveProfileCompanyRoleForView } from "@/lib/modules/domain/view-rule
 import type { ProfileSummary, PendingRequest, TeamOption } from "@/lib/modules/types";
 import { findFocusMember } from "@/lib/admin/find-focus-member";
 import type { OrphanExemptionRequest } from "@/lib/exemption-orphan";
-import type { WorkGroupRow, WorkGroupRosterMember } from "@/lib/work-groups";
+import type { LeaderGroupRow as WorkGroupRow, LeaderGroupRosterMember as WorkGroupRosterMember } from "@/lib/collaboration/leader-groups";
 import type { CompanyRole, Permissions } from "@/types";
 import {
   ALL_TEAMS_ID,
@@ -169,17 +169,15 @@ export function useMemberWorkspace(input: MemberWorkspaceInput) {
   const activeMemberRoster = activeMember
     ? localWorkGroupRoster.find((roster) => roster.id === activeMember.id)
     : null;
-  const activeMemberPeerGroup = activeMemberRoster?.peerGroupId
-    ? localWorkGroups.find((group) => group.id === activeMemberRoster.peerGroupId)
+  const activeMemberPeerGroup = activeMemberRoster?.leaderId
+    ? localWorkGroups.find((group) => group.id === activeMemberRoster.leaderId)
     : null;
-  const activeMemberOperatorGroup = activeMemberRoster?.operatorGroupId
-    ? localWorkGroups.find((group) => group.id === activeMemberRoster.operatorGroupId)
-    : null;
+  const activeMemberOperatorGroup = activeMemberPeerGroup;
   const availablePeerGroups = activeMember?.team_id
-    ? localWorkGroups.filter((group) => group.teamId === activeMember.team_id && (group.kind === "writer" || group.kind === "talent"))
+    ? localWorkGroups.filter((group) => group.teamId === activeMember.team_id)
     : [];
   const availableOperatorGroups = activeMember?.team_id
-    ? localWorkGroups.filter((group) => group.teamId === activeMember.team_id && group.kind === "operator")
+    ? localWorkGroups.filter((group) => group.teamId === activeMember.team_id)
     : [];
 
   const replaceWorkspaceUrl = useCallback(

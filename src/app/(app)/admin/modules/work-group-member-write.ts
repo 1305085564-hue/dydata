@@ -1,17 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 import type { CurrentPermissionContext } from "@/lib/current-permission-context";
 import {
-  isWorkGroupKind,
-  isWorkGroupSchemaMissing,
-  mapWorkGroupRow,
-  resolveWorkGroupAssignment,
-  resolveWorkGroupUnassignment,
-  resolveWorkGroupWriteGate,
-  type WorkGroupDbRow,
-  type WorkGroupFailure,
-  type WorkGroupResult,
-} from "@/lib/work-groups";
+  leaderGroupWriteFailure,
+  MAX_LEADER_GROUP_BATCH_ASSIGN_USERS,
+  parseLeaderGroupWriteResult,
+  type AuthenticatedLeaderGroupRpcClient,
+} from "@/lib/collaboration/leader-groups";
+import { hasFixedPermission } from "@/lib/company-permissions";
 
 export type MemberWorkGroupAssignment = {
   groupId: string;
@@ -26,212 +21,87 @@ export type MemberWorkGroupUnassignment = {
   changed: boolean;
 };
 
+export type MemberLeaderBatchAssignment = {
+  leaderId: string | null;
+  userIds: string[];
+  changed: number;
+};
+
 type WorkGroupChangeInput = { groupId: string; userId: string };
-type RpcArgs = { p_member_id: string; p_slot: "peer" | "operator"; p_group_id: string | null };
-
-type RpcResult = {
-  ok?: unknown;
-  changed?: unknown;
-  reason?: unknown;
-  previous_group_id?: unknown;
-};
-
-export type AuthenticatedWorkGroupRpcClient = {
-  rpc: (
-    functionName: "reassign_member_work_group",
-    args: RpcArgs,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
 
 export type MemberWorkGroupWriteDeps = {
   resolvePermissionContext: () => Promise<CurrentPermissionContext | null>;
   createAdminClient: () => SupabaseClient;
-  createAuthenticatedClient: () => Promise<AuthenticatedWorkGroupRpcClient>;
+  createAuthenticatedClient: () => Promise<AuthenticatedLeaderGroupRpcClient>;
 };
 
-type MemberRow = {
-  id: string;
-  name: string | null;
-  team_id: string | null;
-  membership_status: string;
-  company_role: string;
-  work_peer_group_id: string | null;
-  work_operator_group_id: string | null;
-};
-
-type TrustedRows = {
-  group: NonNullable<ReturnType<typeof mapWorkGroupRow>>;
-  member: MemberRow;
-};
-
-function failure(status: number, message: string): WorkGroupFailure {
-  return { ok: false, status, message };
+function failure(status: number, message: string, code?: string) {
+  return { ok: false as const, status, message, ...(code ? { code } : {}) };
 }
 
-async function resolveActor(
-  deps: MemberWorkGroupWriteDeps,
-): Promise<{
-  ok: true;
-  actorId: string;
-  teamId: string;
-  companyRole: "admin" | "company_owner";
-} | WorkGroupFailure> {
+function wasChanged(value: boolean | number | undefined) {
+  return value === true || (typeof value === "number" && value > 0);
+}
+
+async function resolveActor(deps: MemberWorkGroupWriteDeps) {
   const permission = await deps.resolvePermissionContext();
-  if (!permission) return failure(403, "用户权限范围加载失败");
-
+  if (!permission) return failure(403, "用户权限范围加载失败", "FORBIDDEN");
   const { permissionInfo, scope } = permission;
-  if (
-    permissionInfo.membershipStatus !== "active" ||
-    (permissionInfo.companyRole !== "admin" && permissionInfo.companyRole !== "company_owner")
-  ) {
-    return failure(403, "无权限管理成员小队");
+  if (permissionInfo.membershipStatus !== "active" || !hasFixedPermission(permissionInfo.companyRole, "manage_members")) {
+    return failure(403, "无权限管理组长分组", "FORBIDDEN");
   }
-
-  const gate = resolveWorkGroupWriteGate({
-    companyRole: permissionInfo.companyRole,
-    actorTeamId: scope.teamId,
-  });
-  if (!gate.ok) return gate;
-
-  return {
-    ok: true,
-    actorId: permissionInfo.userId,
-    teamId: gate.teamId,
-    companyRole: permissionInfo.companyRole,
-  };
+  const teamId = scope.teamId?.trim();
+  if (!teamId) return failure(403, "无法确认操作人所属团队，已拒绝管理组长分组", "FORBIDDEN");
+  return { ok: true as const, actorId: permissionInfo.userId, teamId };
 }
 
-async function loadTrustedRows(
-  client: SupabaseClient,
-  input: WorkGroupChangeInput,
-  teamId: string,
-  actorRole: "admin" | "company_owner",
-): Promise<{ ok: true; rows: TrustedRows } | WorkGroupFailure> {
-  const [groupResult, memberResult] = await Promise.all([
-    client
-      .from("work_groups")
-      .select("id, team_id, name, kind, created_at, created_by")
-      .eq("id", input.groupId)
-      .maybeSingle(),
-    client
-      .from("profiles")
-      .select("id, name, team_id, membership_status, company_role, work_peer_group_id, work_operator_group_id")
-      .eq("id", input.userId)
-      .maybeSingle(),
-  ]);
-
-  if (groupResult.error || memberResult.error) {
-    const missingSchema = isWorkGroupSchemaMissing(groupResult.error) || isWorkGroupSchemaMissing(memberResult.error);
-    return failure(missingSchema ? 503 : 500, missingSchema ? "工种小队功能尚未上线" : "加载小队成员失败");
-  }
-
-  const group = groupResult.data
-    ? mapWorkGroupRow(groupResult.data as WorkGroupDbRow)
-    : null;
-  if (!group || !isWorkGroupKind(group.kind)) return failure(404, "小队不存在");
-  if (group.teamId !== teamId) return failure(403, "不能管理其他团队的小队");
-
-  const member = memberResult.data as MemberRow | null;
-  if (!member) return failure(404, "成员不存在");
-  if (member.id !== input.userId) return failure(404, "成员不存在");
-  if (member.team_id !== teamId) return failure(403, "不能调整其他团队的成员");
-  if (
-    member.membership_status !== "active" ||
-    (actorRole === "admin" && member.company_role !== "member") ||
-    (actorRole === "company_owner" && member.company_role !== "member" && member.company_role !== "admin")
-  ) {
-    return failure(403, "目标成员不在当前角色可管理的小队范围内");
-  }
-
-  return { ok: true, rows: { group, member } };
+async function loadMember(client: SupabaseClient, userId: string) {
+  const result = await client
+    .from("profiles")
+    .select("id, name, team_id, membership_status, work_leader_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (result.error) return { ok: false as const, error: failure(500, "加载成员资料失败", "DEPENDENCY_FAILED") };
+  if (!result.data) return { ok: false as const, error: failure(404, "成员不存在", "MEMBER_NOT_FOUND") };
+  return { ok: true as const, value: result.data as { id: string; name: string | null; team_id: string | null; membership_status: string; work_leader_id: string | null } };
 }
 
-function parseRpcResult(value: unknown): RpcResult | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  return value as RpcResult;
-}
-
-function rpcFailure(error: { code?: string; message?: string } | null, result: RpcResult | null): WorkGroupFailure {
-  if (error) {
-    if (error.code === "42501") return failure(403, "无权限调整成员小队");
-    if (error.code === "PGRST202" || error.code === "42883") return failure(503, "成员小队调整服务尚未就绪");
-    return failure(500, "成员小队调整失败，请刷新后重试");
-  }
-
-  switch (result?.reason) {
-    case "unauthenticated": return failure(401, "请登录后操作");
-    case "forbidden": return failure(403, "无权限调整成员小队");
-    case "member_not_assignable": return failure(403, "目标成员不在当前角色可管理的小队范围内");
-    case "group_not_assignable": return failure(403, "不能管理其他团队的小队");
-    case "group_kind_mismatch": return failure(400, "小队类型与归属位置不匹配");
-    default: return failure(500, "成员小队调整失败，请刷新后重试");
-  }
-}
-
-async function runCloudBaseRpc(
+async function callRpc(
   deps: MemberWorkGroupWriteDeps,
-  args: RpcArgs,
-): Promise<WorkGroupResult<RpcResult>> {
+  functionName: "set_work_leader" | "set_work_leaders",
+  args: Parameters<AuthenticatedLeaderGroupRpcClient["rpc"]>[1],
+) {
   const client = await deps.createAuthenticatedClient();
-  const { data, error } = await client.rpc("reassign_member_work_group", args);
-  const result = parseRpcResult(data);
-  if (error || result?.ok !== true) return rpcFailure(error, result);
-  return { ok: true, value: result };
-}
-
-async function loadGroupName(client: SupabaseClient, groupId: string | null): Promise<string | null> {
-  if (!groupId) return null;
-  const { data, error } = await client.from("work_groups").select("name").eq("id", groupId).maybeSingle();
-  if (error) return null;
-  const name = (data as { name?: unknown } | null)?.name;
-  return typeof name === "string" && name.trim() ? name : null;
+  const { data, error } = await client.rpc(functionName, args as never);
+  const result = parseLeaderGroupWriteResult(data);
+  if (error || result?.ok !== true) {
+    const mapped = leaderGroupWriteFailure(error, result);
+    return { ok: false as const, ...mapped };
+  }
+  return { ok: true as const, value: result };
 }
 
 export async function assignMemberWorkGroupForManagement(
   input: WorkGroupChangeInput,
   deps: MemberWorkGroupWriteDeps,
-): Promise<WorkGroupResult<MemberWorkGroupAssignment>> {
+) {
   const actor = await resolveActor(deps);
   if (!actor.ok) return actor;
-
-  const admin = deps.createAdminClient();
-  const loaded = await loadTrustedRows(admin, input, actor.teamId, actor.companyRole);
-  if (!loaded.ok) return loaded;
-  const { group, member } = loaded.rows;
-  if (member.id === actor.actorId) return failure(403, "不能调整自己的小队归属");
-
-  const plan = resolveWorkGroupAssignment({
-    actorTeamId: actor.teamId,
-    group,
-    member: {
-      id: member.id,
-      teamId: member.team_id,
-      peerGroupId: member.work_peer_group_id,
-      operatorGroupId: member.work_operator_group_id,
-    },
-  });
-  if (!plan.ok) return plan;
-
-  const mutation = await runCloudBaseRpc(deps, {
-    p_member_id: member.id,
-    p_slot: plan.value.slot,
-    p_group_id: group.id,
-  });
+  const mutation = await callRpc(deps, "set_work_leader", { p_member_id: input.userId, p_leader_id: input.groupId });
   if (!mutation.ok) return mutation;
-
-  const previousGroupId = typeof mutation.value.previous_group_id === "string"
-    ? mutation.value.previous_group_id
-    : plan.value.previousGroupId;
+  const previousLeaderId = mutation.value.previous_leader_id;
+  let replacedGroupName: string | null = null;
+  if (wasChanged(mutation.value.changed) && previousLeaderId && previousLeaderId !== input.groupId) {
+    const previous = await loadMember(deps.createAdminClient(), previousLeaderId);
+    replacedGroupName = previous.ok ? `${previous.value.name?.trim() || "未命名成员"}组` : null;
+  }
   return {
-    ok: true,
+    ok: true as const,
     value: {
-      groupId: group.id,
-      userId: member.id,
-      changed: mutation.value.changed === true,
-      replacedGroupName: mutation.value.changed === true ? await loadGroupName(admin, previousGroupId) : null,
+      groupId: input.groupId,
+      userId: input.userId,
+      changed: wasChanged(mutation.value.changed),
+      replacedGroupName,
     },
   };
 }
@@ -239,40 +109,27 @@ export async function assignMemberWorkGroupForManagement(
 export async function unassignMemberWorkGroupForManagement(
   input: WorkGroupChangeInput,
   deps: MemberWorkGroupWriteDeps,
-): Promise<WorkGroupResult<MemberWorkGroupUnassignment>> {
+) {
   const actor = await resolveActor(deps);
   if (!actor.ok) return actor;
-
-  const admin = deps.createAdminClient();
-  const loaded = await loadTrustedRows(admin, input, actor.teamId, actor.companyRole);
-  if (!loaded.ok) return loaded;
-  const { group, member } = loaded.rows;
-  if (member.id === actor.actorId) return failure(403, "不能调整自己的小队归属");
-
-  const plan = resolveWorkGroupUnassignment({
-    actorTeamId: actor.teamId,
-    group,
-    member: {
-      id: member.id,
-      teamId: member.team_id,
-      peerGroupId: member.work_peer_group_id,
-      operatorGroupId: member.work_operator_group_id,
-    },
-  });
-  if (!plan.ok) return plan;
-  if (!plan.value.changed) {
-    return { ok: true, value: { groupId: group.id, userId: member.id, changed: false } };
-  }
-
-  const mutation = await runCloudBaseRpc(deps, {
-    p_member_id: member.id,
-    p_slot: plan.value.slot,
-    p_group_id: null,
-  });
+  const mutation = await callRpc(deps, "set_work_leader", { p_member_id: input.userId, p_leader_id: null });
   if (!mutation.ok) return mutation;
-
-  return {
-    ok: true,
-    value: { groupId: group.id, userId: member.id, changed: mutation.value.changed === true },
-  };
+  return { ok: true as const, value: { groupId: input.groupId, userId: input.userId, changed: wasChanged(mutation.value.changed) } };
 }
+
+export async function assignMemberLeaderBatchForManagement(
+  input: { leaderId: string; userIds: string[] },
+  deps: MemberWorkGroupWriteDeps,
+) {
+  if (!Array.isArray(input.userIds) || input.userIds.length === 0) return failure(400, "至少选择一名成员", "INVALID_INPUT");
+  if (input.userIds.length > MAX_LEADER_GROUP_BATCH_ASSIGN_USERS) {
+    return failure(400, `批量划人一次最多 ${MAX_LEADER_GROUP_BATCH_ASSIGN_USERS} 人`, "LEADER_GROUP_BATCH_LIMIT_EXCEEDED");
+  }
+  const actor = await resolveActor(deps);
+  if (!actor.ok) return actor;
+  const mutation = await callRpc(deps, "set_work_leaders", { p_member_ids: input.userIds, p_leader_id: input.leaderId });
+  if (!mutation.ok) return mutation;
+  return { ok: true as const, value: { leaderId: input.leaderId, userIds: input.userIds, changed: Number(mutation.value.changed ?? 0) } };
+}
+
+export const MAX_WORK_GROUP_BATCH_ASSIGN_USERS = MAX_LEADER_GROUP_BATCH_ASSIGN_USERS;

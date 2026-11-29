@@ -1,5 +1,5 @@
 import type { OrphanExemptionRequest } from "@/lib/exemption-orphan";
-import type { WorkGroupRow, WorkGroupRosterMember } from "@/lib/work-groups";
+import type { LeaderGroupRow as WorkGroupRow, LeaderGroupRosterMember as WorkGroupRosterMember } from "@/lib/collaboration/leader-groups";
 import type {
   CompanyRole,
   DataScope,

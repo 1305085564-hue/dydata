@@ -1,11 +1,4 @@
-import type {
-  WorkGroupPerformanceMetrics,
-  WorkGroupViews,
-  WorkGroupSummaryRow,
-  WorkGroupDetailView,
-  WorkGroupMemberRow,
-  WorkGroupAggregate,
-} from "@/lib/collaboration/domain/types";
+import type { WorkGroupPerformanceMetrics } from "@/lib/collaboration/domain/types";
 import type {
   WorkContentQuality,
   ContentQualitySummary,
@@ -219,10 +212,10 @@ export type {
 } from "@/lib/collaboration/domain/types";
 
 export type {
-  WorkGroupRow,
-  WorkGroupKind,
-  WorkGroupRosterMember,
-} from "@/lib/work-groups";
+  LeaderGroupRow as WorkGroupRow,
+  LeaderGroupKind as WorkGroupKind,
+  LeaderGroupRosterMember as WorkGroupRosterMember,
+} from "@/lib/collaboration/leader-groups";
 
 export type {
   TopicQualityTargets,

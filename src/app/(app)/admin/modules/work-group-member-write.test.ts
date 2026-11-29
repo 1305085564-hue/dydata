@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import test from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 import type { CurrentPermissionContext } from "@/lib/current-permission-context";
 import {
+  assignMemberLeaderBatchForManagement,
   assignMemberWorkGroupForManagement,
   unassignMemberWorkGroupForManagement,
   type MemberWorkGroupWriteDeps,
@@ -13,251 +11,117 @@ import {
 
 const ACTOR_ID = "10000000-0000-4000-8000-000000000001";
 const MEMBER_ID = "20000000-0000-4000-8000-000000000002";
-const TEAM_ID = "30000000-0000-4000-8000-000000000003";
-const actionSource = readFileSync(resolve(process.cwd(), "src/app/(app)/admin/modules/work-group-member-actions.ts"), "utf8");
-const memberPageSource = readFileSync(resolve(process.cwd(), "src/app/(app)/admin/modules/modules-content-v3.tsx"), "utf8");
-const collaborationActionSource = readFileSync(resolve(process.cwd(), "src/app/(app)/admin/collaboration/work-group-actions.ts"), "utf8");
+const LEADER_ID = "30000000-0000-4000-8000-000000000003";
+const TEAM_ID = "40000000-0000-4000-8000-000000000004";
 
-function actionBlock(source: string, name: string) {
-  const start = source.indexOf(`export async function ${name}`);
-  if (start < 0) return "";
-  const next = source.indexOf("export async function", start + 1);
-  return source.slice(start, next < 0 ? undefined : next);
-}
-
-function permissionContext(options: {
-  companyRole?: "member" | "admin" | "company_owner";
-  manageMembers?: boolean;
-  membershipStatus?: "active" | "archived";
-  teamId?: string | null;
-} = {}): CurrentPermissionContext {
+function context(overrides: Partial<CurrentPermissionContext["permissionInfo"]> = {}): CurrentPermissionContext {
   return {
     permissionInfo: {
       userId: ACTOR_ID,
-      name: "Admin",
-      role: options.companyRole === "company_owner" ? "admin" : options.companyRole ?? "admin",
-      permissions: options.manageMembers === undefined ? {} : { manage_members: options.manageMembers },
+      name: "管理员",
+      role: "admin",
+      permissions: { manage_members: true },
       dataScope: "team",
-      teamId: options.teamId === undefined ? TEAM_ID : options.teamId,
-      companyRole: options.companyRole ?? "admin",
-      membershipStatus: options.membershipStatus ?? "active",
+      teamId: TEAM_ID,
+      companyRole: "admin",
+      membershipStatus: "active",
+      ...overrides,
     },
-    scope: { teamId: options.teamId === undefined ? TEAM_ID : options.teamId } as never,
+    scope: { teamId: TEAM_ID } as never,
   };
-}
-
-function readClient(rows: {
-  groups?: Record<string, unknown>;
-  profiles?: Record<string, unknown>;
-}) {
-  return {
-    from(table: string) {
-      let id: string | undefined;
-      const builder = {
-        select() { return builder; },
-        eq(column: string, value: string) {
-          if (column === "id") id = value;
-          return builder;
-        },
-        async maybeSingle() {
-          const record = table === "work_groups" ? rows.groups?.[id ?? ""] : rows.profiles?.[id ?? ""];
-          return { data: record ?? null, error: null };
-        },
-      };
-      return builder;
-    },
-  };
-}
-
-function memberRow(overrides: Record<string, unknown> = {}) {
-  return {
-    id: MEMBER_ID,
-    name: "Member",
-    team_id: TEAM_ID,
-    membership_status: "active",
-    company_role: "member",
-    work_peer_group_id: "old-peer",
-    work_operator_group_id: null,
-    ...overrides,
-  };
-}
-
-function groupRow(id: string, kind = "writer", teamId = TEAM_ID) {
-  return { id, name: id === "old-peer" ? "旧文案组" : "新小队", team_id: teamId, kind };
 }
 
 function setup(options: {
-  context?: CurrentPermissionContext | null;
-  groups?: Record<string, unknown>;
-  profiles?: Record<string, unknown>;
-  rpcResult?: { data: unknown; error: { code?: string; message?: string } | null };
+  member?: Record<string, unknown>;
+  rpcData?: unknown;
+  rpcError?: { code?: string; message?: string } | null;
+  permission?: CurrentPermissionContext | null;
 } = {}) {
-  const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
-  let authenticatedClientCount = 0;
-  let adminReadCount = 0;
-  const admin = readClient({
-    groups: { "new-peer": groupRow("new-peer"), "new-operator": groupRow("new-operator", "operator"), "old-peer": groupRow("old-peer"), ...options.groups },
-    profiles: { [MEMBER_ID]: memberRow(), ...options.profiles },
-  });
+  const calls: Array<{ name: string; args: unknown }> = [];
+  const admin = {
+    from(table: string) {
+      const builder: Record<string, unknown> = {};
+      builder.select = () => builder;
+      builder.eq = () => builder;
+      builder.maybeSingle = async () => table === "profiles"
+        ? { data: options.member ?? { id: MEMBER_ID, name: "成员", team_id: TEAM_ID, membership_status: "active", work_leader_id: null }, error: null }
+        : { data: null, error: null };
+      return builder;
+    },
+  };
   const authenticated = {
-    async rpc(name: string, args: Record<string, unknown>) {
-      rpcCalls.push({ name, args });
-      return options.rpcResult ?? {
-        data: { ok: true, changed: true, previous_group_id: "old-peer" },
-        error: null,
-      };
+    async rpc(name: string, args: unknown) {
+      calls.push({ name, args });
+      return { data: options.rpcData ?? { ok: true, changed: true, previous_leader_id: null }, error: options.rpcError ?? null };
     },
   };
   const deps: MemberWorkGroupWriteDeps = {
-    resolvePermissionContext: async () => options.context === undefined ? permissionContext() : options.context,
-    createAdminClient: () => {
-      adminReadCount += 1;
-      return admin as unknown as SupabaseClient;
-    },
-    createAuthenticatedClient: async () => {
-      authenticatedClientCount += 1;
-      return authenticated as never;
-    },
+    resolvePermissionContext: async () => options.permission === undefined ? context() : options.permission,
+    createAdminClient: () => admin as unknown as SupabaseClient,
+    createAuthenticatedClient: async () => authenticated,
   };
-
-  return {
-    deps,
-    rpcCalls,
-    get authenticatedClientCount() { return authenticatedClientCount; },
-    get adminReadCount() { return adminReadCount; },
-  };
+  return { deps, calls };
 }
 
-test("CloudBase member-management assign validates trusted rows and invokes authenticated peer RPC", async () => {
-  const fixture = setup();
-  const result = await assignMemberWorkGroupForManagement({ groupId: "new-peer", userId: MEMBER_ID }, fixture.deps);
-
-  assert.deepEqual(result, {
-    ok: true,
-    value: { groupId: "new-peer", userId: MEMBER_ID, changed: true, replacedGroupName: "旧文案组" },
+test("单人改挂调用新 RPC，并透传替换前组长", async () => {
+  const fixture = setup({
+    member: { id: MEMBER_ID, name: "成员", team_id: TEAM_ID, membership_status: "active", work_leader_id: LEADER_ID },
   });
-  assert.deepEqual(fixture.rpcCalls, [{
-    name: "reassign_member_work_group",
-    args: { p_member_id: MEMBER_ID, p_slot: "peer", p_group_id: "new-peer" },
-  }]);
-  assert.equal(fixture.authenticatedClientCount, 1);
-  assert.equal(fixture.adminReadCount, 1);
-});
-
-test("CloudBase operator assignment uses operator slot and allows company owner", async () => {
-  const fixture = setup({ context: permissionContext({ companyRole: "company_owner" }) });
-  const result = await assignMemberWorkGroupForManagement({ groupId: "new-operator", userId: MEMBER_ID }, fixture.deps);
-
+  const result = await assignMemberWorkGroupForManagement({ groupId: LEADER_ID, userId: MEMBER_ID }, fixture.deps);
   assert.equal(result.ok, true);
-  assert.deepEqual(fixture.rpcCalls[0]?.args, {
-    p_member_id: MEMBER_ID,
-    p_slot: "operator",
-    p_group_id: "new-operator",
+  assert.deepEqual(fixture.calls[0], {
+    name: "set_work_leader",
+    args: { p_member_id: MEMBER_ID, p_leader_id: LEADER_ID },
   });
 });
 
-test("company owner can adjust a same-company group lead, but an ordinary admin cannot", async () => {
-  const targetAdmin = memberRow({ company_role: "admin" });
-  const ownerFixture = setup({
-    context: permissionContext({ companyRole: "company_owner" }),
-    profiles: { [MEMBER_ID]: targetAdmin },
-  });
-  const ownerResult = await assignMemberWorkGroupForManagement(
-    { groupId: "new-peer", userId: MEMBER_ID },
-    ownerFixture.deps,
-  );
-
-  assert.equal(ownerResult.ok, true);
-  assert.deepEqual(ownerFixture.rpcCalls[0]?.args, {
-    p_member_id: MEMBER_ID,
-    p_slot: "peer",
-    p_group_id: "new-peer",
-  });
-
-  const adminFixture = setup({ profiles: { [MEMBER_ID]: targetAdmin } });
-  const adminResult = await assignMemberWorkGroupForManagement(
-    { groupId: "new-peer", userId: MEMBER_ID },
-    adminFixture.deps,
-  );
-
-  assert.equal(adminResult.ok, false);
-  assert.equal(adminResult.status, 403);
-  assert.equal(adminFixture.rpcCalls.length, 0);
-});
-
-test("CloudBase same-group assignment stays idempotent through the locked RPC", async () => {
+test("取消归属写入 null 组长", async () => {
   const fixture = setup({
-    profiles: { [MEMBER_ID]: memberRow({ work_peer_group_id: "new-peer" }) },
-    rpcResult: { data: { ok: true, changed: false, previous_group_id: "new-peer" }, error: null },
+    member: { id: MEMBER_ID, name: "成员", team_id: TEAM_ID, membership_status: "active", work_leader_id: LEADER_ID },
   });
-  const result = await assignMemberWorkGroupForManagement({ groupId: "new-peer", userId: MEMBER_ID }, fixture.deps);
-
-  assert.deepEqual(result, {
-    ok: true,
-    value: { groupId: "new-peer", userId: MEMBER_ID, changed: false, replacedGroupName: null },
-  });
-  assert.equal(fixture.rpcCalls.length, 1);
+  const result = await unassignMemberWorkGroupForManagement({ groupId: LEADER_ID, userId: MEMBER_ID }, fixture.deps);
+  assert.equal(result.ok, true);
+  assert.deepEqual(fixture.calls[0]?.args, { p_member_id: MEMBER_ID, p_leader_id: null });
 });
 
-test("CloudBase unassign derives slot from the server-loaded member and sends null group", async () => {
-  const fixture = setup({
-    profiles: { [MEMBER_ID]: memberRow({ work_peer_group_id: null, work_operator_group_id: "new-operator" }) },
-  });
-  const result = await unassignMemberWorkGroupForManagement({ groupId: "new-operator", userId: MEMBER_ID }, fixture.deps);
-
-  assert.deepEqual(result, { ok: true, value: { groupId: "new-operator", userId: MEMBER_ID, changed: true } });
-  assert.deepEqual(fixture.rpcCalls[0]?.args, {
-    p_member_id: MEMBER_ID,
-    p_slot: "operator",
-    p_group_id: null,
-  });
+test("批量超过上限时不触发 RPC", async () => {
+  const fixture = setup();
+  const result = await assignMemberLeaderBatchForManagement({
+    leaderId: LEADER_ID,
+    userIds: Array.from({ length: 21 }, (_, index) => `member-${index}`),
+  }, fixture.deps);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "LEADER_GROUP_BATCH_LIMIT_EXCEEDED");
+  assert.equal(fixture.calls.length, 0);
 });
 
-test("employees, inactive targets, role targets, and cross-company targets never reach the RPC", async () => {
-  const contexts = [
-    permissionContext({ companyRole: "member", manageMembers: false }),
-    permissionContext({ membershipStatus: "archived" }),
-    permissionContext({ companyRole: "member", manageMembers: true }),
-    permissionContext({ teamId: "40000000-0000-4000-8000-000000000004" }),
-  ];
-  const fixtures = contexts.map((context) => setup({ context }));
-  const results = await Promise.all(fixtures.map((fixture) =>
-    assignMemberWorkGroupForManagement({ groupId: "new-peer", userId: MEMBER_ID }, fixture.deps),
-  ));
+test("批量写入是单次原子 RPC，RPC 拒绝时返回中文原因", async () => {
+  const fixture = setup({ rpcData: { ok: false, reason: "member_is_leader" } });
+  const result = await assignMemberLeaderBatchForManagement({ leaderId: LEADER_ID, userIds: [MEMBER_ID] }, fixture.deps);
+  assert.deepEqual(fixture.calls[0], {
+    name: "set_work_leaders",
+    args: { p_member_ids: [MEMBER_ID], p_leader_id: LEADER_ID },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.message, "已经带人的成员不能再挂到别人下面");
+});
 
-  assert.ok(results.every((result) => !result.ok && result.status === 403));
-  assert.ok(fixtures.every((fixture) => fixture.rpcCalls.length === 0));
-
-  for (const target of [
-    memberRow({ membership_status: "archived" }),
-    memberRow({ company_role: "admin" }),
-    memberRow({ team_id: "40000000-0000-4000-8000-000000000004" }),
-  ]) {
-    const fixture = setup({ profiles: { [MEMBER_ID]: target } });
-    const result = await assignMemberWorkGroupForManagement({ groupId: "new-peer", userId: MEMBER_ID }, fixture.deps);
+test("跨公司和归档成员由统一事务拒绝，服务返回中文原因", async () => {
+  for (const [reason, expected] of [["cross_company", "不能分配其他公司的成员"], ["member_not_active", "只能分配在职成员"]]) {
+    const fixture = setup({ rpcData: { ok: false, reason } });
+    const result = await assignMemberWorkGroupForManagement({ groupId: LEADER_ID, userId: MEMBER_ID }, fixture.deps);
     assert.equal(result.ok, false);
-    assert.equal(fixture.rpcCalls.length, 0);
+    assert.equal(result.message, expected);
+    assert.equal(fixture.calls.length, 1);
   }
 });
 
-test("member actions use the true-cookie client for CloudBase RPC and are wired only from member management", () => {
-  assert.match(actionSource, /createAuthenticatedClient: async \(\) => \(await createClient\(\)\)/);
-  assert.match(actionSource, /assignMemberWorkGroupForManagement\(input, deps\)/);
-  assert.match(actionSource, /unassignMemberWorkGroupForManagement\(input, deps\)/);
-  assert.match(memberPageSource, /} from "\.\/work-group-member-actions"/);
-  assert.doesNotMatch(memberPageSource, /from "\.\.\/collaboration\/work-group-actions"/);
-});
-
-test("CloudBase collaboration actions reject all assign paths while group structure actions remain available", () => {
-  for (const name of [
-    "assignWorkGroupMemberAction",
-    "unassignWorkGroupMemberAction",
-    "assignWorkGroupMembersAction",
-  ]) {
-    assert.match(actionBlock(collaborationActionSource, name), /MEMBER_MANAGEMENT_ONLY/);
+test("普通成员与非在职管理者不能写入，也不调用 RPC", async () => {
+  for (const permission of [context({ companyRole: "member" }), context({ membershipStatus: "archived" }), null]) {
+    const fixture = setup({ permission });
+    const result = await assignMemberLeaderBatchForManagement({ leaderId: LEADER_ID, userIds: [MEMBER_ID] }, fixture.deps);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "FORBIDDEN");
+    assert.equal(fixture.calls.length, 0);
   }
-  for (const name of ["createWorkGroupAction", "renameWorkGroupAction", "deleteWorkGroupAction"]) {
-    assert.doesNotMatch(actionBlock(collaborationActionSource, name), /MEMBER_MANAGEMENT_ONLY/);
-  }
-  assert.match(collaborationActionSource, /message: "请在成员管理中调整小队"/);
 });

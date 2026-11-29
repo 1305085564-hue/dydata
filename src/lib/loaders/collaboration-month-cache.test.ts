@@ -76,3 +76,19 @@ test("成功的数据写入清除协作缓存，失败写入与只读请求保�
   await loadCachedCollaborationMonthDataset(input, loader);
   assert.equal(calls, 2);
 });
+
+test("组长单人和批量 RPC 成功后都失效当前分组缓存", async () => {
+  clearCollaborationMonthCache();
+  let calls = 0;
+  const loader = async () => { calls++; return { currentRows: [], profiles: [], accounts: [] }; };
+  for (const name of ["set_work_leader", "set_work_leaders"]) {
+    await loadCachedCollaborationMonthDataset(input, loader);
+    const before = calls;
+    invalidateCollaborationTableWrite(`https://env.example/v1/rdb/rest/rpc/${name}`, "POST", false);
+    await loadCachedCollaborationMonthDataset(input, loader);
+    assert.equal(calls, before);
+    invalidateCollaborationTableWrite(`https://env.example/v1/rdb/rest/rpc/${name}`, "POST", true);
+    await loadCachedCollaborationMonthDataset(input, loader);
+    assert.equal(calls, before + 1);
+  }
+});

@@ -36,7 +36,7 @@ function emptyData(input: {
     overviewStats: { month: input.month, total: 0, totalPlay: 0, goodExcellentRate: null },
     evaluationStandards: input.standards,
     talents: [], operators: [], writerStaff: [], editorStaff: [], writerCandidates: [],
-    workGroupViews: input.tab === "teams" ? { ready: false, groups: [], details: [] } : undefined,
+    workGroupViews: input.tab === "teams" ? { ready: false, groups: [], details: [], ungrouped: [] } : undefined,
     workGroupRawGroups: [], workGroupRoster: [],
   };
 }

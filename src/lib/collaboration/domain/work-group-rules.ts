@@ -1,5 +1,6 @@
-import { workGroupSlotForKind, type WorkGroupKind, type WorkGroupRow } from "@/lib/work-groups";
 import type { ContentQualitySummary } from "@/lib/collaboration/content-quality-contract";
+import type { EvaluationStandards } from "@/lib/evaluation-standards";
+import type { LeaderGroupRoleLabel } from "@/lib/collaboration/leader-groups";
 import type {
   CollaborationMonthDataset,
   CollaborationReport,
@@ -10,137 +11,127 @@ import type {
   WorkGroupViews,
   VideoSnapshotMetrics,
 } from "./types";
-import {
-  accountMap,
-  buildPerformanceMetrics,
-  fromStatsStart,
-  isOtherAccount,
-} from "./report-rules";
+import { accountMap, buildPerformanceMetrics, fromStatsStart } from "./report-rules";
 import { buildContentQualitySummary } from "./quality-rules";
-import type { EvaluationStandards } from "@/lib/evaluation-standards";
 
-/**
- * 「按团队」的组列表与组详情：指标与视频复盘抽屉同源（每作品最新 24h 快照），先加总再相除。
- *
- * - 署名归属与按岗位口径一致：文案 = script_author 署名（含本人账号）；达人 = 本人名下账号的日报；
- *   运营 = operator 署名且为他人账号作品。一人兼多岗时各岗位各算各的。
- * - 编制名单取 `dataset.workGroups.roster`，用 `dataset.visibleUserIds` 裁剪（组员=本公司范围）；
- *   零产出组员照常出行。
- * - 组综合 = 组内全部署名作品一次聚合（比率按合计重算，不是成员比率的平均）。
- * - 历史月份按当前编制回看（本轮不做编制考古）。
- */
+const ROLE_ORDER: LeaderGroupRoleLabel[] = ["达人", "文案", "运营", "剪辑"];
+
+function uniqueReports(rows: CollaborationReport[]) {
+  const byId = new Map<string, CollaborationReport>(); // gate:transient-map 本次分组计算索引，返回即释放
+  for (const row of rows) byId.set(row.id, row);
+  return Array.from(byId.values());
+}
+
+function roleLabelMap(dataset: CollaborationMonthDataset, rows: CollaborationReport[]) {
+  const labels = new Map<string, Set<LeaderGroupRoleLabel>>(); // gate:transient-map 本次分组计算索引，返回即释放
+  const accounts = accountMap(dataset.accounts);
+  const add = (userId: string | null, label: LeaderGroupRoleLabel) => {
+    if (!userId) return;
+    const bucket = labels.get(userId) ?? new Set<LeaderGroupRoleLabel>();
+    bucket.add(label);
+    labels.set(userId, bucket);
+  };
+  for (const member of [...(dataset.workGroups?.roster ?? []), ...(dataset.workGroups?.ungrouped ?? [])]) {
+    for (const label of member.roleLabels ?? []) add(member.id, label);
+  }
+  // 账号归属是达人岗位的既有事实来源，即使本月暂无作品也要保留岗位标签。
+  for (const account of dataset.accounts) add(account.profile_id, "达人");
+  for (const row of rows) {
+    add(row.script_author_user_id, "文案");
+    add(row.video_editor_user_id, "剪辑");
+    const owner = accounts.get(row.account_id)?.profile_id ?? null;
+    add(owner, "达人");
+    if (row.operator_user_id && owner !== row.operator_user_id) add(row.operator_user_id, "运营");
+  }
+  for (const certification of dataset.writerCertifications ?? []) {
+    if (certification.certified) add(certification.userId, "文案");
+  }
+  return labels;
+}
+
+function labelsFor(labels: Map<string, Set<LeaderGroupRoleLabel>>, userId: string) {
+  const values = labels.get(userId);
+  return ROLE_ORDER.filter((label) => values?.has(label));
+}
+
+function memberRowsByUser(dataset: CollaborationMonthDataset, rows: CollaborationReport[]) {
+  const accounts = accountMap(dataset.accounts);
+  const rowsByUser = new Map<string, CollaborationReport[]>(); // gate:transient-map 本次分组计算索引，返回即释放
+  const add = (userId: string | null, row: CollaborationReport) => {
+    if (!userId) return;
+    const bucket = rowsByUser.get(userId) ?? [];
+    bucket.push(row);
+    rowsByUser.set(userId, bucket);
+  };
+  for (const row of rows) {
+    add(row.script_author_user_id, row);
+    add(accounts.get(row.account_id)?.profile_id ?? null, row);
+  }
+  return rowsByUser;
+}
+
 export function buildWorkGroupViews(
   dataset: CollaborationMonthDataset,
   evaluationStandards?: EvaluationStandards,
 ): WorkGroupViews {
   const directory = dataset.workGroups;
-  if (!directory || directory.groups.length === 0) {
-    return { ready: directory?.ready ?? true, groups: [], details: [] };
-  }
+  if (!directory) return { ready: true, groups: [], details: [], ungrouped: [] };
+  if (!directory.ready) return { ready: false, groups: [], details: [], ungrouped: [] };
 
   const scope = dataset.visibleUserIds ? new Set(dataset.visibleUserIds) : null;
-  const kinds = new Set(directory.groups.map((group) => group.kind));
-  const snapshots = dataset.videoSnapshots ?? new Map<string, VideoSnapshotMetrics>(); // gate:transient-map 函数内临时聚合，随调用栈释放
-  const accountsById = accountMap(dataset.accounts);
-  const scopedRows = fromStatsStart(dataset.currentRows);
-
-  const writerRows = new Map<string, CollaborationReport[]>(); // gate:transient-map 函数内临时聚合，随调用栈释放
-  const talentRows = new Map<string, CollaborationReport[]>(); // gate:transient-map 函数内临时聚合，随调用栈释放
-  const operatorRows = new Map<string, CollaborationReport[]>(); // gate:transient-map 函数内临时聚合，随调用栈释放
-  const addRow = (map: Map<string, CollaborationReport[]>, userId: string, row: CollaborationReport) => {
-    const bucket = map.get(userId) ?? [];
-    bucket.push(row);
-    map.set(userId, bucket);
-  };
-  for (const row of scopedRows) {
-    if (kinds.has("writer") && row.script_author_user_id) {
-      addRow(writerRows, row.script_author_user_id, row);
-    }
-    if (kinds.has("talent")) {
-      const owner = accountsById.get(row.account_id)?.profile_id;
-      if (owner) addRow(talentRows, owner, row);
-    }
-    if (
-      kinds.has("operator") &&
-      row.operator_user_id &&
-      isOtherAccount(accountsById.get(row.account_id), row.operator_user_id)
-    ) {
-      addRow(operatorRows, row.operator_user_id, row);
-    }
-  }
-
+  const rows = fromStatsStart(dataset.currentRows);
+  const snapshots = dataset.videoSnapshots ?? new Map<string, VideoSnapshotMetrics>(); // gate:transient-map 本次分组计算索引，返回即释放
+  const rowsByUser = memberRowsByUser(dataset, rows);
+  const labels = roleLabelMap(dataset, rows);
   const groups: WorkGroupSummaryRow[] = [];
   const details: WorkGroupDetailView[] = [];
-  const ordered = [...directory.groups].sort(
-    (a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.name.localeCompare(b.name, "zh-CN"),
-  );
 
-  for (const group of ordered) {
-    const roster = directory.roster.filter(
-      (member) =>
-        (workGroupSlotForKind(group.kind) === "operator" ? member.operatorGroupId : member.peerGroupId) ===
-          group.id && (!scope || scope.has(member.id)),
+  for (const group of directory.groups) {
+    const roster = directory.roster.filter((member) =>
+      member.leaderId === group.leaderId && (!scope || scope.has(member.id)),
     );
-    const rowsMap =
-      group.kind === "writer" ? writerRows : group.kind === "talent" ? talentRows : operatorRows;
-    const members: WorkGroupMemberRow[] = roster
-      .map((member) => {
-        const memberRows = rowsMap.get(member.id) ?? [];
-        return {
-          userId: member.id,
-          name: member.name?.trim() || "未命名成员",
-          ...buildPerformanceMetrics(memberRows, snapshots),
-          contentQuality: group.kind !== "operator" && dataset.videoTopicTags
-            ? buildContentQualitySummary(
-                memberRows,
-                snapshots,
-                dataset.videoTopicTags,
-                evaluationStandards,
-              )
-            : null,
-        };
-      })
-      .sort(
-        (a, b) =>
-          b.totalPlay - a.totalPlay || b.reportCount - a.reportCount || a.name.localeCompare(b.name, "zh-CN"),
-      );
-    const groupRows = members.flatMap((member) => rowsMap.get(member.userId) ?? []);
-    pushGroup(
-      groups,
-      details,
-      group,
-      members,
-      buildPerformanceMetrics(groupRows, snapshots),
-      group.kind !== "operator" && dataset.videoTopicTags
-        ? buildContentQualitySummary(groupRows, snapshots, dataset.videoTopicTags, evaluationStandards)
+    const members: WorkGroupMemberRow[] = roster.map((member) => ({
+      userId: member.id,
+      name: member.name?.trim() || "未命名成员",
+      roleLabels: labelsFor(labels, member.id),
+      isLeader: member.isLeader,
+      ...buildPerformanceMetrics(uniqueReports(rowsByUser.get(member.id) ?? []), snapshots),
+      contentQuality: dataset.videoTopicTags
+        ? buildContentQualitySummary(uniqueReports(rowsByUser.get(member.id) ?? []), snapshots, dataset.videoTopicTags, evaluationStandards)
         : null,
-    );
+    }));
+    members.sort((a, b) => Number(Boolean(b.isLeader)) - Number(Boolean(a.isLeader))
+      || b.totalPlay - a.totalPlay
+      || b.reportCount - a.reportCount
+      || a.name.localeCompare(b.name, "zh-CN"));
+
+    const groupRows = uniqueReports(members.flatMap((member) => rowsByUser.get(member.userId) ?? []));
+    const aggregate: WorkGroupAggregate = buildPerformanceMetrics(groupRows, snapshots);
+    const contentQuality: ContentQualitySummary | null = dataset.videoTopicTags
+      ? buildContentQualitySummary(groupRows, snapshots, dataset.videoTopicTags, evaluationStandards)
+      : null;
+    const summary: WorkGroupSummaryRow = {
+      id: group.id,
+      leaderId: group.leaderId,
+      name: group.name,
+      kind: "leader",
+      teamId: group.teamId,
+      memberCount: members.length,
+      aggregate,
+      contentQuality,
+    };
+    groups.push(summary);
+    details.push({ summary, members });
   }
 
-  return { ready: true, groups, details };
-}
-
-function kindOrder(kind: WorkGroupKind) {
-  return kind === "writer" ? 0 : kind === "talent" ? 1 : 2;
-}
-
-function pushGroup(
-  groups: WorkGroupSummaryRow[],
-  details: WorkGroupDetailView[],
-  group: WorkGroupRow,
-  members: WorkGroupMemberRow[],
-  aggregate: WorkGroupAggregate,
-  contentQuality: ContentQualitySummary | null,
-) {
-  const summary: WorkGroupSummaryRow = {
-    id: group.id,
-    name: group.name,
-    kind: group.kind,
-    teamId: group.teamId,
-    memberCount: members.length,
-    aggregate,
-    contentQuality,
-  };
-  groups.push(summary);
-  details.push({ summary, members });
+  const ungrouped = (directory.ungrouped ?? [])
+    .filter((member) => !scope || scope.has(member.id))
+    .map((member) => ({
+      userId: member.id,
+      name: member.name?.trim() || "未命名成员",
+      teamId: member.teamId,
+      leaderId: member.leaderId ?? null,
+      roleLabels: labelsFor(labels, member.id),
+    }));
+  return { ready: true, groups, details, ungrouped };
 }

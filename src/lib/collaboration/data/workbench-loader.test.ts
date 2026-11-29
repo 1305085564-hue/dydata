@@ -53,8 +53,8 @@ const dataset: CollaborationMonthDataset = {
   visibleUserIds: ["talent-1", "writer-1", "writer-zero", "editor-1", "operator-1", "owner-1", "archived-1", "conflict-1"],
   workGroups: {
     ready: true,
-    groups: [{ id: "writers", teamId: "team-1", name: "文案小队", kind: "writer", createdAt: null, createdBy: null }],
-    roster: [{ id: "writer-1", name: "文案", teamId: "team-1", peerGroupId: "writers", operatorGroupId: null }],
+    groups: [{ id: "writer-1", teamId: "team-1", name: "文案组", kind: "leader", leaderId: "writer-1", createdAt: null, createdBy: null }],
+    roster: [{ id: "writer-1", name: "文案", teamId: "team-1", leaderId: "writer-1", isLeader: true }],
   },
   videoSnapshots: new Map(),
 };

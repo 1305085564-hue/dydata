@@ -13,14 +13,14 @@ test("翻月：跨年进退位，早于 2026 年 7 月或晚于本月返回 null
   assert.deepEqual(stepCollaborationMonth(2027, 1, -1, { year: 2027, month: 3 }), { year: 2026, month: 12 });
 });
 
-test("小队视图：名字和人数跟本地编制走，本地新建的小队给空绩效并补空名单详情", () => {
+test("组长分组视图：保留服务端分组及空视图状态", () => {
   const merged = mergeLocalWorkGroupViews(
     { ready: true, groups: [], details: [] },
-    [{ id: "wg-new", name: "新文案组", kind: "writer", teamId: "t-1" } as never],
-    [{ userId: "u-1", peerGroupId: "wg-new", operatorGroupId: null } as never],
+    [{ id: "leader-1", name: "雷洋组", kind: "leader", leaderId: "leader-1", teamId: "t-1" } as never],
+    [{ id: "leader-1", name: "雷洋", teamId: "t-1", leaderId: "leader-1", isLeader: true } as never],
   );
   assert.equal(merged?.groups[0].memberCount, 1);
   assert.equal(merged?.groups[0].aggregate.reportCount, 0);
-  assert.deepEqual(merged?.details.map((d) => [d.summary.id, d.members.length]), [["wg-new", 0]]);
+  assert.deepEqual(merged?.details.map((d) => [d.summary.id, d.members.length]), [["leader-1", 0]]);
   assert.equal(mergeLocalWorkGroupViews(undefined, [], []), undefined);
 });

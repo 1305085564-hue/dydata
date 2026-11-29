@@ -31,6 +31,7 @@ export interface AdminModuleMemberSummary extends ExemptionFields {
   archive_snapshot?: Record<string, unknown> | null;
   team_id?: string | null;
   team_name: string | null;
+  work_leader_id?: string | null;
 }
 
 export interface AdminModuleMemberProfileLike extends ExemptionFields {
@@ -47,6 +48,7 @@ export interface AdminModuleMemberProfileLike extends ExemptionFields {
   archive_reason?: string | null;
   archive_snapshot?: Record<string, unknown> | null;
   team_id?: string | null;
+  work_leader_id?: string | null;
 }
 
 export interface AdminModuleMemberHydration {
@@ -87,6 +89,7 @@ export function buildAdminModuleMemberSummaries(
       archive_reason: profile.archive_reason ?? null,
       archive_snapshot: profile.archive_snapshot ?? null,
       team_id: profile.team_id ?? null,
+      work_leader_id: profile.work_leader_id ?? null,
       team_name: profile.team_id ? (teamNameById.get(profile.team_id) ?? null) : null,
       exempt_type: profile.exempt_type ?? null,
       exempt_start_date: profile.exempt_start_date ?? null,

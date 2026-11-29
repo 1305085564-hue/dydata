@@ -13,7 +13,7 @@ import {
 import { describeLastLogin, memberWorkGroupNames } from "@/lib/modules/domain/members-page-view";
 import { archiveSnapshotRoleLabel, resolveProfileCompanyRoleForView, runtimeRoleForView } from "@/lib/modules/domain/view-rules";
 import type { ProfileSummary } from "@/lib/modules/types";
-import type { WorkGroupRow, WorkGroupRosterMember } from "@/lib/work-groups";
+import type { LeaderGroupRow as WorkGroupRow, LeaderGroupRosterMember as WorkGroupRosterMember } from "@/lib/collaboration/leader-groups";
 import { rowSelectionClass } from "@/components/ui/selection";
 import { MemberAvatar, QuietChip, RoleChip } from "./member-identity";
 

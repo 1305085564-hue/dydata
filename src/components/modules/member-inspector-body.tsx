@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Archive, Building2, KeyRound, type LucideIcon, UserCog, Users, UsersRound } from "lucide-react";
+import { Archive, Building2, KeyRound, type LucideIcon, UserCog, Users } from "lucide-react";
 import { getRoleLabel } from "@/lib/role-label";
 import { ItemHeading } from "@/components/ui/item-heading";
 import { MemberPermissionEditor } from "@/components/modules/member-permission-editor";
@@ -9,7 +9,7 @@ import { workGroupLabel } from "@/lib/modules/domain/members-page-view";
 import { archiveSnapshotRoleLabel, formatDataScope, normalizeUserStatus, runtimeRoleForView } from "@/lib/modules/domain/view-rules";
 import type { CompanyRole, DataScope, Permissions } from "@/types";
 import type { ProfileSummary, TeamOption } from "@/lib/modules/types";
-import type { WorkGroupRow } from "@/lib/work-groups";
+import type { LeaderGroupRow as WorkGroupRow } from "@/lib/collaboration/leader-groups";
 import { MemberInspectorExemption } from "./member-inspector-exemption";
 import { RoleChip } from "./member-identity";
 
@@ -19,20 +19,14 @@ export interface MemberInspectorBodyProps {
   activeMemberIsReadOnly: boolean;
   currentCompanyRole: CompanyRole | null;
   canEditActiveMemberTeam: boolean;
-  canEditWorkGroups: boolean;
   canManageCompany: boolean;
   canManageActiveMemberAccount: boolean;
   localTeams: TeamOption[];
   activeMemberPeerGroup: WorkGroupRow | null | undefined;
-  activeMemberOperatorGroup: WorkGroupRow | null | undefined;
-  availablePeerGroups: WorkGroupRow[];
-  availableOperatorGroups: WorkGroupRow[];
   activeMemberExemptionState: PermanentExemptionState;
   isPermanentSubmitting: boolean;
   draftPermissions: Permissions;
   handleTransferMemberTeam: (memberId: string, teamId: string | null) => void;
-  handleAssignPeerGroup: (targetGroupId: string) => void;
-  handleAssignOperatorGroup: (targetGroupId: string) => void;
   handleRoleChangeClick: (member: ProfileSummary) => void;
   setClearPermanentTarget: (member: ProfileSummary) => void;
   setSetPermanentTarget: (member: ProfileSummary) => void;
@@ -65,7 +59,7 @@ function Row({ icon: Icon, label, children }: { icon: LucideIcon; label: string;
 }
 
 /**
- * 成员抽屉正文：位置（团队、小队）→ 身份与能做的事 → 考核 → 账号 → 归档（单独隔开）。
+ * 成员抽屉正文：位置（团队、所属组）→ 身份与能做的事 → 考核 → 账号 → 归档（单独隔开）。
  * 每行左边是什么，右边是现在的值；能改的值本身就是下拉，不另设「切换」按钮。
  */
 export function MemberInspectorBody({
@@ -74,20 +68,14 @@ export function MemberInspectorBody({
   activeMemberIsReadOnly,
   currentCompanyRole,
   canEditActiveMemberTeam,
-  canEditWorkGroups,
   canManageCompany,
   canManageActiveMemberAccount,
   localTeams,
   activeMemberPeerGroup,
-  activeMemberOperatorGroup,
-  availablePeerGroups,
-  availableOperatorGroups,
   activeMemberExemptionState,
   isPermanentSubmitting,
   draftPermissions,
   handleTransferMemberTeam,
-  handleAssignPeerGroup,
-  handleAssignOperatorGroup,
   handleRoleChangeClick,
   setClearPermanentTarget,
   setSetPermanentTarget,
@@ -158,48 +146,10 @@ export function MemberInspectorBody({
               )}
             </Row>
 
-            <Row icon={Users} label="工种小队">
-              {canEditWorkGroups && activeMember.team_id ? (
-                <Select value={activeMemberPeerGroup?.id || "__none__"} onValueChange={(val) => { if (val) handleAssignPeerGroup(val); }}>
-                  <SelectTrigger aria-label="工种小队" className={SELECT_TRIGGER}>
-                    <SelectValue placeholder="没有">{workGroupLabel(activeMemberPeerGroup) ?? "没有"}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">没有</SelectItem>
-                    {availablePeerGroups.map((g) => (
-                      <SelectItem key={g.id} value={g.id}>
-                        {workGroupLabel(g)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <span className={activeMember.team_id ? undefined : "text-[#A8A29E]"}>
-                  {!activeMember.team_id ? noTeamText : workGroupLabel(activeMemberPeerGroup) ?? "没有"}
-                </span>
-              )}
-            </Row>
-
-            <Row icon={UsersRound} label="运营小队">
-              {canEditWorkGroups && activeMember.team_id ? (
-                <Select value={activeMemberOperatorGroup?.id || "__none__"} onValueChange={(val) => { if (val) handleAssignOperatorGroup(val); }}>
-                  <SelectTrigger aria-label="运营小队" className={SELECT_TRIGGER}>
-                    <SelectValue placeholder="没有">{activeMemberOperatorGroup?.name || "没有"}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">没有</SelectItem>
-                    {availableOperatorGroups.map((g) => (
-                      <SelectItem key={g.id} value={g.id}>
-                        {g.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <span className={activeMember.team_id ? undefined : "text-[#A8A29E]"}>
-                  {!activeMember.team_id ? noTeamText : activeMemberOperatorGroup?.name || "没有"}
-                </span>
-              )}
+            <Row icon={Users} label="所属组">
+              <span className={activeMember.team_id ? undefined : "text-[#A8A29E]"}>
+                {!activeMember.team_id ? noTeamText : workGroupLabel(activeMemberPeerGroup) ?? "未分组"}
+              </span>
             </Row>
           </div>
         </section>

@@ -24,7 +24,7 @@ interface WorkGroupListTabProps {
 }
 
 export function workGroupKindLabel(kind: WorkGroupKind) {
-  return kind === "writer" ? "文案" : kind === "talent" ? "达人" : "运营";
+  return kind === "leader" ? "组长" : kind === "writer" ? "文案" : kind === "talent" ? "达人" : "运营";
 }
 
 /** 工种徽章：管理小队抽屉里用；表格里工种写在小队名下方的灰字里。 */
@@ -57,7 +57,6 @@ export function WorkGroupListTab({
   sortKey = null,
   sortOrder = "desc",
   onSortChange,
-  onOpenManageDrawer,
   onSelectGroup,
 }: WorkGroupListTabProps) {
   const { showDetail } = useCollaborationDetailMode();
@@ -96,12 +95,7 @@ export function WorkGroupListTab({
       <EmptyState
         illustration={<DeskStudyIllustration size={96} />}
         title="本月还没有划分小队"
-        description={
-          canManage
-            ? "点右上角「管理小队」，为一部、二部建文案、达人、运营小队并分配成员。"
-            : "团队负责人建好小队后，会在这里显示。"
-        }
-        action={canManage && onOpenManageDrawer ? { label: "新建小队", onClick: onOpenManageDrawer } : undefined}
+        description={canManage ? "组长分组准备就绪后，会在这里显示。" : "组长分组会在这里显示。"}
       />
     );
   }

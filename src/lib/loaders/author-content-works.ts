@@ -45,7 +45,7 @@ export async function loadAuthorContentWorks(
   }
   const enrichedWorks = works.map(video => {
     const report = reports.get(video.id);
-    // 岗位以小队工种为准；无工种时只接受唯一明确的剪辑署名，不按账号主人猜岗位。
+    // 岗位由调用方从账号归属和署名事实提供；无岗位时只接受唯一明确的剪辑署名。
     const roles = args.author.roles ?? [];
     const unambiguousEditor = roles.length === 0 && report?.video_editor_user_id === args.author.userId
       && report.script_author_user_id !== args.author.userId && report.operator_user_id !== args.author.userId;

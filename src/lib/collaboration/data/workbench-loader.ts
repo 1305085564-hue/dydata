@@ -5,11 +5,11 @@ import { buildOperators, buildStaff } from "../domain/role-metrics";
 import { buildTalents } from "../domain/aggregates";
 import { buildWorkGroupViews } from "../domain/work-group-rules";
 import type { MonthRange, CollaborationMonthDataset } from "../domain/types";
-import type { CollaborationOverviewStats, OperatorRow, StaffRow, SummaryData, TalentRow, WriterCandidateRow, WorkGroupViews, WorkGroupRow, WorkGroupRosterMember } from "../types";
+import type { CollaborationOverviewStats, OperatorRow, StaffRow, SummaryData, TalentRow, WriterCandidateRow, WorkGroupViews } from "../types";
 import type { EvaluationStandards } from "@/lib/evaluation-standards";
 import { loadCachedCollaborationMonthDataset } from "@/lib/loaders/collaboration-month-cache";
 import { buildWriterCandidatesFromProfiles } from "@/lib/writer-certifications";
-import { loadWorkGroupRoster } from "@/lib/work-groups";
+import type { LeaderGroupRow, LeaderGroupRosterMember } from "@/lib/collaboration/leader-groups";
 
 export type CollaborationDataTab = "talents" | "operators" | "writers" | "editors" | "teams" | "person-context";
 
@@ -38,8 +38,8 @@ export interface CollaborationWorkbenchData {
   editorStaff: StaffRow[];
   writerCandidates: WriterCandidateRow[];
   workGroupViews?: WorkGroupViews;
-  workGroupRawGroups?: WorkGroupRow[];
-  workGroupRoster?: WorkGroupRosterMember[];
+  workGroupRawGroups?: LeaderGroupRow[];
+  workGroupRoster?: LeaderGroupRosterMember[];
   personContext?: CollaborationPersonContext;
 }
 
@@ -72,17 +72,8 @@ export async function loadCollaborationWorkbenchData(input: {
     cacheScopeKey: input.scopeKey,
     fresh: input.fresh,
   });
-  let tabDataset = dataset;
-  if (input.tab === "teams" && dataset.workGroups?.ready && dataset.workGroups.groups.length > 0) {
-    const roster = await loadWorkGroupRoster(input.supabase, { teamIds: workGroupTeamIds });
-    tabDataset = {
-      ...dataset,
-      workGroups: roster.ready
-        ? { ...dataset.workGroups, roster: roster.roster }
-        : { ready: false, groups: [], roster: [] },
-    };
-  }
-  return buildCollaborationWorkbenchData({ ...input, dataset: tabDataset });
+  // 组长目录在共享数据集阶段一次加载，分组页签不再追加旧小队 roster 查询。
+  return buildCollaborationWorkbenchData({ ...input, dataset });
 }
 
 export async function buildCollaborationWorkbenchData(input: {
