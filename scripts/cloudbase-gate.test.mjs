@@ -3,13 +3,13 @@ import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assertCloudBaseGateEnvironment, assertGateEnvironment, CLOUDBASE_GATE_ENV_ID } from "./assert-local-gate-env.mjs";
+import { assertCloudBaseGateEnvironment, assertGateEnvironment } from "./assert-local-gate-env.mjs";
 import { acquireCloudBaseGateLock, assertCloudBaseGateBuild, recordCloudBaseGateBuild, runCloudBaseGate } from "./cloudbase-gate-lifecycle.mjs";
 import CloudBaseGateReporter from "./cloudbase-gate-reporter.mjs";
 
 const FAKE_GATE_ENV_ID = "dydata-test-isolated-env";
 const PRODUCTION_ENV_ID = JSON.parse(readFileSync(new URL("../cloudbaserc.json", import.meta.url), "utf8")).envId;
-const gateEnv = (envId = FAKE_GATE_ENV_ID) => ({ DYDATA_GATE_BACKEND: "cloudbase", DYDATA_BACKEND: "cloudbase", NEXT_PUBLIC_DYDATA_BACKEND: "cloudbase", CLOUDBASE_ENV_ID: envId, NEXT_PUBLIC_CLOUDBASE_ENV_ID: envId, CLOUDBASE_SERVICE_API_KEY: "private-test-value" });
+const gateEnv = (envId = FAKE_GATE_ENV_ID) => ({ DYDATA_GATE_BACKEND: "cloudbase", DYDATA_CLOUDBASE_GATE_ENV_ID: envId, DYDATA_BACKEND: "cloudbase", NEXT_PUBLIC_DYDATA_BACKEND: "cloudbase", CLOUDBASE_ENV_ID: envId, NEXT_PUBLIC_CLOUDBASE_ENV_ID: envId, CLOUDBASE_SERVICE_API_KEY: "private-test-value" });
 function sandbox(t) {
   const cwd = mkdtempSync(join(tmpdir(), "dydata-cloudbase-gate-test-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -29,17 +29,22 @@ test("CloudBase 预检只允许固定隔离测试环境与一致的构建/运行
 
 test("正式环境编号被拒绝", () => {
   assert.throws(
-    () => assertCloudBaseGateEnvironment(gateEnv(CLOUDBASE_GATE_ENV_ID)),
-    /这个环境 2026-11-22 起已是正式网站，不能拿来跑测试；新建独立测试环境后再改这里/,
+    () => assertCloudBaseGateEnvironment({ ...gateEnv(), DYDATA_CLOUDBASE_GATE_ENV_ID: PRODUCTION_ENV_ID }),
+    /正式 CloudBase 环境禁止/,
   );
   assert.throws(
     () => assertCloudBaseGateEnvironment(gateEnv(PRODUCTION_ENV_ID), { gateEnvId: FAKE_GATE_ENV_ID }),
-    /这个环境 2026-11-22 起已是正式网站，不能拿来跑测试；新建独立测试环境后再改这里/,
+    /正式 CloudBase 环境禁止/,
   );
   assert.throws(
     () => assertGateEnvironment(gateEnv(PRODUCTION_ENV_ID)),
-    /这个环境 2026-11-22 起已是正式网站，不能拿来跑测试；新建独立测试环境后再改这里/,
+    /正式 CloudBase 环境禁止/,
   );
+});
+
+test("CloudBase 门禁必须显式登记独立环境", () => {
+  assert.throws(() => assertCloudBaseGateEnvironment({ ...gateEnv(), DYDATA_CLOUDBASE_GATE_ENV_ID: "" }), /配置已核验的独立/);
+  assert.equal(assertCloudBaseGateEnvironment(gateEnv()).environmentId, FAKE_GATE_ENV_ID);
 });
 
 test("CloudBase 构建凭据拒绝不同密钥、后端及被替换的构建", (t) => {

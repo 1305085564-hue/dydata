@@ -27,6 +27,7 @@ const scriptTests = readdirSync(path.join(root, "scripts"))
   .sort()
   .map((file) => path.join("scripts", file));
 const steps = [
+  { id: "gate-environment", command: "npm run gate:roles -- --check-env", args: ["run", "gate:roles", "--", "--check-env"] },
   { id: "migration-scope", command: "git diff --name-only -- supabase/migrations", args: [] },
   { id: "screenshot-storage-boundary", command: "npm run gate:screenshot-storage", args: ["run", "gate:screenshot-storage"] },
   { id: "scripts-tests", command: `node --test ${scriptTests.join(" ")}`, args: ["--test", ...scriptTests] },

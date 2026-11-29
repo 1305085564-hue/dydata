@@ -121,7 +121,7 @@ describe("门禁环境预检", () => {
     assert.match(browserGate, /gate-roles-anchor\.json/, "缺少干净检出时的种子自愈逻辑");
     assert.match(browserGate, /\["run", "seed:roles"\]/, "锚点缺失时应自动补跑 seed:roles");
 
-    for (const config of ["playwright.config.ts", "playwright.role.config.ts"]) {
+    for (const config of ["playwright.config.mts", "playwright.role.config.mts"]) {
       assert.match(
         readFileSync(path.join(repoRoot, config), "utf8"),
         /^\s*assertGateEnvironment\(\);$/m,

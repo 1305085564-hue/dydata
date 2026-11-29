@@ -14,11 +14,20 @@ function run(command, args) {
 
 const gateArguments = process.argv.slice(2);
 const b05Only = gateArguments.length === 1 && gateArguments[0] === "--b05-only";
-if (gateArguments.length && !b05Only) throw new Error("角色门禁仅支持 --b05-only 定向参数");
+const checkEnv = gateArguments.length === 1 && gateArguments[0] === "--check-env";
+if (gateArguments.length && !b05Only && !checkEnv) throw new Error("角色门禁仅支持 --b05-only 与 --check-env 参数");
 if (b05Only && process.env.DYDATA_GATE_BACKEND !== "cloudbase") throw new Error("B05 仅用于 CloudBase 隔离环境");
+if (checkEnv && process.env.DYDATA_GATE_BACKEND !== "cloudbase") {
+  console.error("[gate-roles] 发布预检需要在 .env.ai-test.local 配置独立 CloudBase 测试环境");
+  process.exit(1);
+}
 let lockedRevision;
 try {
   assertGateEnvironment();
+  if (checkEnv) {
+    console.log("[gate-roles] 独立 CloudBase 门禁配置核对通过");
+    process.exit(0);
+  }
   lockedRevision = lockGateRevision();
 } catch (error) {
   console.error(`[gate-roles] ${error instanceof Error ? error.message : error}`);
@@ -38,7 +47,7 @@ if (process.env.DYDATA_GATE_BACKEND === "cloudbase") {
     "node_modules/@playwright/test/cli.js",
     "test",
     "--config",
-    "playwright.role.config.ts",
+    "playwright.role.config.mts",
   ]);
 }
 

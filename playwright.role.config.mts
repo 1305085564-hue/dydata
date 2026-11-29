@@ -4,7 +4,7 @@ import { assertGateEnvironment } from "./scripts/assert-local-gate-env.mjs";
 /**
  * 真实角色定向验收专用配置（2026-09-26 建）。
  *
- * 与 playwright.config.ts（全站性能/首屏门禁，testDir=./tests/performance）分开：
+ * 与 playwright.config.mts（全站性能/首屏门禁，testDir=./tests/performance）分开：
  * 本配置只跑 tests/roles 下的角色可见性/权限边界场景，不并入 `npm run gate:browser`，
  * 避免把定向验收扩大成全站门禁。
  *

@@ -3,22 +3,20 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { assertCloudBaseGateEnvironment, CLOUDBASE_GATE_ENV_ID } from "./assert-local-gate-env.mjs";
+import { assertCloudBaseGateEnvironment } from "./assert-local-gate-env.mjs";
 
 const buildReceipt = (cwd) => resolve(cwd, ".next/dydata-cloudbase-gate.json");
 const credentialDigest = (env) => createHash("sha256").update(env.CLOUDBASE_SERVICE_API_KEY).digest("hex");
 
 export function recordCloudBaseGateBuild(env = process.env, cwd = process.cwd(), options = {}) {
-  const gateEnvId = options.gateEnvId ?? CLOUDBASE_GATE_ENV_ID;
-  assertCloudBaseGateEnvironment(env, { gateEnvId });
+  const { environmentId: gateEnvId } = assertCloudBaseGateEnvironment(env, options);
   const receipt = JSON.stringify({ environmentId: gateEnvId, credentialDigest: credentialDigest(env), buildId: readFileSync(resolve(cwd, ".next/BUILD_ID"), "utf8").trim() });
   writeFileSync(buildReceipt(cwd), receipt, { mode: 0o600 });
   if (env.DYDATA_GATE_FIXTURES_FILE) writeFileSync(join(dirname(env.DYDATA_GATE_FIXTURES_FILE), "build-receipt.json"), receipt, { mode: 0o600 });
 }
 
 export function assertCloudBaseGateBuild(env = process.env, cwd = process.cwd(), options = {}) {
-  const gateEnvId = options.gateEnvId ?? CLOUDBASE_GATE_ENV_ID;
-  assertCloudBaseGateEnvironment(env, { gateEnvId });
+  const { environmentId: gateEnvId } = assertCloudBaseGateEnvironment(env, options);
   let receipt;
   try { receipt = JSON.parse(readFileSync(buildReceipt(cwd), "utf8")); } catch { throw new Error("缺少本轮 CloudBase 门禁构建凭据，请通过门禁执行器构建"); }
   if (receipt.environmentId !== gateEnvId || receipt.credentialDigest !== credentialDigest(env) || receipt.buildId !== readFileSync(resolve(cwd, ".next/BUILD_ID"), "utf8").trim()) {
@@ -26,8 +24,9 @@ export function assertCloudBaseGateBuild(env = process.env, cwd = process.cwd(),
   }
 }
 
-export function acquireCloudBaseGateLock({ env = process.env, lockRoot = tmpdir(), cwd = process.cwd(), gateEnvId = CLOUDBASE_GATE_ENV_ID } = {}) {
-  const lockPath = join(lockRoot, `dydata-cloudbase-permission-gate-${gateEnvId}.lock`);
+export function acquireCloudBaseGateLock({ env = process.env, lockRoot = tmpdir(), cwd = process.cwd(), gateEnvId } = {}) {
+  const { environmentId } = assertCloudBaseGateEnvironment(env, { gateEnvId });
+  const lockPath = join(lockRoot, `dydata-cloudbase-permission-gate-${environmentId}.lock`);
   try { mkdirSync(lockPath, { mode: 0o700 }); } catch (error) {
     if (error.code !== "EEXIST") throw error;
     throw new Error(`CloudBase 固定夹具正在使用或上轮未清理；先按 ${join(lockPath, "owner.json")} 恢复，不自动抢锁`);
@@ -72,15 +71,15 @@ export function createGateCommandRunner(env = process.env) {
   };
 }
 
-export async function runCloudBaseGate({ kind, run, scope = "full", env = process.env, cwd = process.cwd(), lockRoot, recordBuild = recordCloudBaseGateBuild, gateEnvId = CLOUDBASE_GATE_ENV_ID }) {
-  assertCloudBaseGateEnvironment(env, { gateEnvId });
+export async function runCloudBaseGate({ kind, run, scope = "full", env = process.env, cwd = process.cwd(), lockRoot, recordBuild = recordCloudBaseGateBuild, gateEnvId }) {
+  const { environmentId } = assertCloudBaseGateEnvironment(env, { gateEnvId });
   if (!["full", "b05"].includes(scope) || (scope === "b05" && kind !== "roles")) throw new Error("无效的门禁验收范围");
   if (scope === "b05") console.log("[gate-cloudbase] 本轮仅 B05 写侧定向验收；整包角色/浏览器验收另计");
   const spec = "tests/roles/CloudBase权限回归.spec.ts";
   if (!existsSync(resolve(cwd, spec))) throw new Error(`CloudBase 必测文件缺失：${spec}`);
   if (!existsSync(resolve(cwd, "scripts/cloudbase/permission-fixtures.mjs"))) throw new Error("CloudBase 固定夹具生命周期脚本缺失");
   if (kind === "browser") console.log("[gate-cloudbase] 浏览器门禁仅运行 CloudBase 权限回归中 @browser 标记的受影响页面，不代表旧 performance 全套通过");
-  const lock = acquireCloudBaseGateLock({ env, cwd, lockRoot, gateEnvId });
+  const lock = acquireCloudBaseGateLock({ env, cwd, lockRoot, gateEnvId: environmentId });
   env.DYDATA_ROLE_GATE_LOG_FILE=join(lock.runPath,'server.log');
   console.log(`[gate-cloudbase] 本轮私有证据目录：${lock.runPath}`);
   let exitCode = 1;
@@ -90,8 +89,8 @@ export async function runCloudBaseGate({ kind, run, scope = "full", env = proces
     exitCode = await run(["scripts/cloudbase/permission-fixtures.mjs", "setup"]);
     if (exitCode === 0) exitCode = await run(["node_modules/next/dist/bin/next", "build"]);
     if (exitCode === 0) {
-      recordBuild(env, cwd, { gateEnvId });
-      exitCode = await run(["node_modules/@playwright/test/cli.js", "test", "--config", kind === "roles" ? "playwright.role.config.ts" : "playwright.config.ts", ...(scope === "b05" ? ["--grep", "B05 "] : [])]);
+      recordBuild(env, cwd, { gateEnvId: environmentId });
+      exitCode = await run(["node_modules/@playwright/test/cli.js", "test", "--config", kind === "roles" ? "playwright.role.config.mts" : "playwright.config.mts", ...(scope === "b05" ? ["--grep", "B05 "] : [])]);
     }
     gateCompleted = exitCode === 0;
   } catch (error) {
@@ -104,7 +103,7 @@ export async function runCloudBaseGate({ kind, run, scope = "full", env = proces
     } catch {
       cleanupCode = 2;
     }
-    writeFileSync(join(lock.runPath, "run-receipt.json"), JSON.stringify({ kind, scope, environmentId: gateEnvId, gateCompleted, exitCode, cleanupCode, finishedAt: new Date().toISOString() }), { mode: 0o600 });
+    writeFileSync(join(lock.runPath, "run-receipt.json"), JSON.stringify({ kind, scope, environmentId, gateCompleted, exitCode, cleanupCode, finishedAt: new Date().toISOString() }), { mode: 0o600 });
     if (cleanupCode === 0 && gateCompleted) lock.release();
     else console.error(`[gate-cloudbase] 门禁或清理失败，保留串行锁及私有恢复清单：${env.DYDATA_GATE_FIXTURES_FILE}`);
   }

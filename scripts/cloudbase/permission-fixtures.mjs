@@ -1,24 +1,24 @@
-import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { assertCloudBaseGateEnvironment } from '../assert-local-gate-env.mjs';
+import { loadCloudBaseManagerFactory } from './check-env-vars.mjs';
 import { assertIdentityBaseline, managementActivityFromLog } from './identity-baseline.mjs';
 
-export const ENV_ID = 'dydata-d6g0gd1v37fcddf21';
+export const ENV_ID = process.env.DYDATA_CLOUDBASE_GATE_ENV_ID;
 export const PREFIX = 'dydata-permission-v2';
 export const uuid = n => `f0cba501-2026-4111-a001-${String(n).padStart(12, '0')}`;
 export const quote = value => `'${String(value).replaceAll("'", "''")}'`;
 let manager;
 export async function execute(sql) {
-  if (process.env.CLOUDBASE_ENV_ID !== ENV_ID || process.env.DYDATA_GATE_BACKEND !== 'cloudbase') throw new Error('Isolation environment required');
+  const { environmentId } = assertCloudBaseGateEnvironment();
   if (!manager) {
-    const sdk = process.env.DYDATA_CLOUDBASE_SDK_PATH;
-    if (!sdk) throw new Error('DYDATA_CLOUDBASE_SDK_PATH required');
-    const { getCloudBaseManager } = createRequire(import.meta.url)(sdk);
-    manager = await getCloudBaseManager({ cloudBaseOptions: { envId: ENV_ID, region: 'ap-shanghai' } });
+    process.env.CLOUDBASE_API_KEY = process.env.CLOUDBASE_SERVICE_API_KEY;
+    const getCloudBaseManager = await loadCloudBaseManagerFactory(process.env.DYDATA_CLOUDBASE_SDK_PATH);
+    manager = await getCloudBaseManager({ cloudBaseOptions: { envId: environmentId, region: 'ap-shanghai' } });
   }
-  const response = await manager.database.executePGSql({ EnvId: ENV_ID, Sql: sql });
+  const response = await manager.database.executePGSql({ EnvId: environmentId, Sql: sql });
   return { requestId: response.RequestId, ms: response.ExecutionTimeMs,
     rows: (response.Rows ?? []).map(row => Object.fromEntries(response.Columns.map((col,i) => [col, JSON.parse(row)[i]]))) };
 }
@@ -29,7 +29,7 @@ export function manifestPath() {
 }
 export function readManifest() {
   const value = JSON.parse(readFileSync(manifestPath(), 'utf8'));
-  if (value.environment !== ENV_ID || value.namespace !== PREFIX) throw new Error('Wrong manifest');
+  if (!ENV_ID || value.environment !== ENV_ID || value.namespace !== PREFIX) throw new Error('Wrong manifest');
   return value;
 }
 function save(value) {

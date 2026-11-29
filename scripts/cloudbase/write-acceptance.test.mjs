@@ -36,8 +36,10 @@ test('B05 all foreign identifiers are owned fixture keys or approved existing sy
 test('B05 rejects moved composite keys and a changed recovery registry',()=>{
   const fixtures=buildWriteFixtures();fixtures.find(f=>f.table==='profiles_team').patch.team_id=uuid(29990);
   assert.throws(()=>validateWriteFixtures(fixtures),/move a composite/);
-  const journal={environment:'dydata-d6g0gd1v37fcddf21',namespace:'dydata-permission-v2-b05',fixtures:buildWriteFixtures()};
-  validateWriteJournal(journal);
+  const environmentId='dydata-test-isolated-env';
+  const journal={environment:environmentId,namespace:'dydata-permission-v2-b05',fixtures:buildWriteFixtures()};
+  validateWriteJournal(journal,environmentId);
+  assert.throws(()=>validateWriteJournal(journal,'another-test-env'),/Foreign write-fixture journal/);
   journal.fixtures[0].insert.name='another-synthetic-run';
-  assert.throws(()=>validateWriteJournal(journal),/canonical fixture list/);
+  assert.throws(()=>validateWriteJournal(journal,environmentId),/canonical fixture list/);
 });

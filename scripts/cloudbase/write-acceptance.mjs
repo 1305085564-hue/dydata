@@ -45,8 +45,8 @@ async function publicSnapshot(){
   const result=await execute(catalog.rows.map(({name})=>`SELECT ${quote(name)} AS table_name,count(*)::text AS count,md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' ORDER BY md5(to_jsonb(t)::text)),'')) AS digest FROM public.${ident(name)} t`).join(' UNION ALL '));
   return {...result,rows:result.rows.sort((a,b)=>a.table_name.localeCompare(b.table_name))};
 }
-export function validateWriteJournal(journal){
-  fail(journal.environment===ENV_ID&&journal.namespace===PREFIX,'Foreign write-fixture journal');
+export function validateWriteJournal(journal, environmentId=ENV_ID){
+  fail(environmentId&&journal.environment===environmentId&&journal.namespace===PREFIX,'Foreign write-fixture journal');
   validateWriteFixtures(journal.fixtures);
   fail(same(journal.fixtures,buildWriteFixtures()),'B05 canonical fixture list changed; do not reinterpret this recovery journal');
 }

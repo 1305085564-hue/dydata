@@ -19,20 +19,20 @@ const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const CLOUDBASE_PRODUCTION_ENV_ID = JSON.parse(
   readFileSync(new URL("../cloudbaserc.json", import.meta.url), "utf8"),
 ).envId;
-export const CLOUDBASE_GATE_ENV_ID = "dydata-d6g0gd1v37fcddf21";
-
 export function assertCloudBaseGateEnvironment(
   env = process.env,
-  { gateEnvId = CLOUDBASE_GATE_ENV_ID, productionEnvId = CLOUDBASE_PRODUCTION_ENV_ID } = {},
+  { gateEnvId = env.DYDATA_CLOUDBASE_GATE_ENV_ID, productionEnvId = CLOUDBASE_PRODUCTION_ENV_ID } = {},
 ) {
   if (env.DYDATA_GATE_BACKEND !== "cloudbase") throw new Error("未启用 CloudBase 隔离门禁模式");
   if (
-    !gateEnvId ||
     gateEnvId === productionEnvId ||
     env.CLOUDBASE_ENV_ID === productionEnvId ||
     env.NEXT_PUBLIC_CLOUDBASE_ENV_ID === productionEnvId
   ) {
-    throw new Error("这个环境 2026-11-22 起已是正式网站，不能拿来跑测试；新建独立测试环境后再改这里");
+    throw new Error("正式 CloudBase 环境禁止跑角色及浏览器门禁");
+  }
+  if (!/^[a-z0-9][a-z0-9-]+$/.test(gateEnvId ?? "")) {
+    throw new Error("请在 .env.ai-test.local 的 DYDATA_CLOUDBASE_GATE_ENV_ID 配置已核验的独立 CloudBase 测试环境编号");
   }
   if (["DYDATA_E2E_BASE_URL", "DYDATA_GATE_ALLOW_EXTERNAL", "DYDATA_GATE_ALLOW_PRODUCTION_READ_ONLY", "DYDATA_GATE_REUSE"].some((name) => env[name]?.trim())) {
     throw new Error("CloudBase 门禁必须自行启动本地服务，禁止外部地址、外部放行和复用服务开关");
