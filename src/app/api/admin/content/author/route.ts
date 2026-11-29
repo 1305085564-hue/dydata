@@ -13,6 +13,8 @@ import { loadOwnedAccounts, queryProfiles, queryScopedReports } from "@/lib/coll
 import { formatShanghaiDateOnly } from "@/lib/business-time";
 import { STATS_START_DATE } from "@/lib/collaboration/domain/types";
 import type { AuthorWorksQueryParams } from "@/lib/content/author-works-domain";
+import { resolveAuthorPrimaryRole } from "@/lib/content/author-primary-role";
+import { loadWriterCertifications } from "@/lib/writer-certifications";
 
 const dependencies = {
   requireAdminActor, buildPermissionContext: buildPermissionContextForActor,
@@ -48,31 +50,28 @@ export async function buildAuthorWorksResponse(request: NextRequest, deps = depe
       );
       if (profile.error) throw new AppError({ message: "作者作品加载失败", code: "DEPENDENCY_FAILED" });
       if (!profile.data) throw new AppError({ message: "作者作品加载失败", code: "NOT_FOUND" });
-      const roles: ("writer" | "talent" | "operator")[] = [];
       const today = formatShanghaiDateOnly();
-      const signedRows = await queryScopedReports({
+      const [signedRows, ownAccounts, certifications] = await Promise.all([queryScopedReports({
         supabase: client,
         visibleUserIds: scope.visibleUserIds,
         start: STATS_START_DATE,
         end: today,
         assignedUserId: userId,
+      }), loadOwnedAccounts(client, userId), loadWriterCertifications(client, [userId])]);
+      const ownAccountIds = ownAccounts.map((account) => account.id);
+      const talentRows = await queryScopedReports({
+        supabase: client,
+        visibleUserIds: scope.visibleUserIds,
+        start: STATS_START_DATE,
+        end: today,
+        accountIds: ownAccountIds,
       });
-      if (signedRows.some((row) => row.script_author_user_id === userId)) roles.push("writer");
-      const ownAccounts = await loadOwnedAccounts(client, userId);
-      if (ownAccounts.length > 0) {
-        const talentRows = await queryScopedReports({
-          supabase: client,
-          visibleUserIds: scope.visibleUserIds,
-          start: STATS_START_DATE,
-          end: today,
-          accountIds: ownAccounts.map((account) => account.id),
-        });
-        if (talentRows.length > 0) roles.push("talent");
-      }
-      const ownAccountIds = new Set(ownAccounts.map((account) => account.id));
-      if (signedRows.some((row) => row.operator_user_id === userId && !ownAccountIds.has(row.account_id))) roles.push("operator");
+      const primaryRole = resolveAuthorPrimaryRole({
+        userId, reports: [...signedRows, ...talentRows], ownAccountIds,
+        writerCertified: certifications.some((item) => item.userId === userId && item.certified),
+      });
       return deps.loadWorks({ supabase: client, scope, permissionInfo: permissionContext.permissionInfo,
-        perspective: "team", teamId: scope.teamId, author: { userId, name: profile.data.name ?? "未命名成员", roles },
+        perspective: "team", teamId: scope.teamId, author: { userId, name: profile.data.name ?? "未命名成员", primaryRole },
         params: { userId, timeRange, sortField, sortDir, pageSize, page } as AuthorWorksQueryParams });
     }, { timeoutMs: 25000, operation: "load_author_content_works" });
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });

@@ -5,9 +5,10 @@ import { DEFAULT_EVALUATION_STANDARDS } from "@/lib/evaluation-standards";
 import { AppError } from "@/lib/errors";
 import type { AdminContentListArgs, AdminContentPageData } from "./admin-content-page";
 import { loadAuthorContentWorks } from "./author-content-works";
+import { buildAuthorCollaborationUrl } from "@/lib/content/author-collaboration-link";
 
 const NOW = new Date("2026-10-30T04:00:00.000Z");
-const AUTHOR = { userId: "author-1", name: "作者一" };
+const AUTHOR = { userId: "author-1", name: "作者一", primaryRole: null };
 
 type ContentVideo = AdminContentPageData["videos"][number];
 type Snapshot = AdminContentPageData["snapshots"][number];
@@ -205,7 +206,7 @@ test("超过 10000 条时立即报错，不继续取后续批次", async () => {
 });
 
 
-test("作者受限响应补充日报归属日及真实署名岗位，缺失/兼岗不猜岗位", async () => {
+test("作者受限响应补充日报归属日，不在下游从单条作品重新猜主岗位", async () => {
   const input = args();
   const reports = [
     { video_id: "video-0", report_date: "2026-09-03", script_author_user_id: AUTHOR.userId },
@@ -228,21 +229,23 @@ test("作者受限响应补充日报归属日及真实署名岗位，缺失/兼�
     page.videos.forEach(v => { v.accounts.profile_id = null; });
     return page;
   }, NOW);
-  assert.deepEqual(result.works.map(w => w.authorRole), [null, "editor", null, null, null]);
+  assert.deepEqual(result.works.map(w => w.authorRole), [null, null, null, null, null]);
   assert.equal(result.works[0].report_date, "2026-09-03");
   assert.equal(result.works[4].report_date, null);
 });
 
-test("小队工种确认岗位；兼岗隐藏；日报元数据读取失败不能伪装为成功", async () => {
-  const talentArgs = args();
-  talentArgs.author = { ...AUTHOR, roles: ["talent"] };
-  const result = await loadAuthorContentWorks(talentArgs, pagedLoader(1), NOW);
-  assert.equal(result.works[0].authorRole, "talent");
-  for (const roles of [["writer"], ["operator"], ["writer", "operator"], []] as ("writer" | "operator")[][]) {
-    const input = args(); input.author = { ...AUTHOR, roles };
+test("已算好的四岗位透传全部作品，并能跳到对应个人档案页签", async () => {
+  for (const [primaryRole, tab] of [["writer", "writers"], ["talent", "talents"], ["operator", "operators"], ["editor", "editors"]] as const) {
+    const input = args(); input.author = { ...AUTHOR, primaryRole };
     const res = await loadAuthorContentWorks(input, pagedLoader(1), NOW);
-    assert.equal(res.works[0].authorRole, roles.length === 1 ? roles[0] : null);
+    assert.equal(res.works[0].authorRole, primaryRole);
+    const link = buildAuthorCollaborationUrl(AUTHOR.userId, res.works, NOW);
+    assert.ok(link);
+    assert.equal(new URL(link, "http://localhost").searchParams.get("tab"), tab);
   }
+});
+
+test("日报元数据读取失败不能伪装为成功", async () => {
   const input = args();
   input.supabase = { from: () => ({ select: () => ({ in: () => ({ eq: async () => ({ data: null, error: { message: "failed" } }) }) }) }) } as never;
   await assert.rejects(loadAuthorContentWorks(input, pagedLoader(1), NOW), /加载作者作品归属信息失败/);

@@ -129,3 +129,62 @@ test("数据库独立拒绝未登录、普通成员和无公司操作人", async
     }
   } finally { await db.close(); }
 });
+
+test("失效上级不阻止成员成为新组长，且事务内清掉残留上级", async () => {
+  const db = await database();
+  try {
+    for (const invalidation of ["membership_status = 'archived'", "membership_status = 'inactive'", "team_id = null", `team_id = '${otherCompanyMember}'`]) {
+      await db.exec(`update profiles set work_leader_id = null;
+        update profiles set team_id = '60000000-0000-4000-8000-000000000006', membership_status = 'active' where id = '${leader}';
+        update profiles set work_leader_id = '${leader}' where id = '${member}';
+        update profiles set ${invalidation} where id = '${leader}';`);
+      const result = await db.query<{ result: { ok: boolean } }>(`select set_work_leader($1, $2) result`, [secondMember, member]);
+      assert.equal(result.rows[0].result.ok, true, invalidation);
+      const parent = await db.query<{ work_leader_id: string | null }>(`select work_leader_id from profiles where id = $1`, [member]);
+      assert.equal(parent.rows[0].work_leader_id, null);
+      await db.exec(`update profiles set membership_status = 'active', team_id = '60000000-0000-4000-8000-000000000006' where id = '${leader}';`);
+      const nested = await db.query(`select m.id from profiles m join profiles l on l.id = m.work_leader_id where l.work_leader_id is not null`);
+      assert.equal(nested.rows.length, 0);
+    }
+    const validParent = await db.query<{ result: { reason: string } }>(`select set_work_leader($1, $2) result`, [leader, secondMember]);
+    assert.equal(validParent.rows[0].result.reason, "leader_has_leader");
+  } finally { await db.close(); }
+});
+
+test("下属全失效后原组长可改挂，清掉残留下属且恢复入职不出现两层", async () => {
+  const db = await database();
+  try {
+    for (const invalidation of ["membership_status = 'archived'", "membership_status = 'inactive'", "team_id = null", `team_id = '${otherCompanyMember}'`]) {
+      await db.exec(`update profiles set work_leader_id = null;
+        update profiles set team_id = '60000000-0000-4000-8000-000000000006', membership_status = 'active' where id = '${secondMember}';
+        update profiles set work_leader_id = '${member}', ${invalidation} where id = '${secondMember}';`);
+      const result = await db.query<{ result: { ok: boolean } }>(`select set_work_leader($1, $2) result`, [member, leader]);
+      assert.equal(result.rows[0].result.ok, true, invalidation);
+      const stale = await db.query<{ work_leader_id: string | null }>(`select work_leader_id from profiles where id = $1`, [secondMember]);
+      assert.equal(stale.rows[0].work_leader_id, null);
+      await db.exec(`update profiles set membership_status = 'active', team_id = '60000000-0000-4000-8000-000000000006' where id = '${secondMember}';`);
+      const nested = await db.query(`select m.id from profiles m join profiles l on l.id = m.work_leader_id where l.work_leader_id is not null`);
+      assert.equal(nested.rows.length, 0);
+    }
+  } finally { await db.close(); }
+});
+
+test("整批拒绝或中途异常时，失效上级和残留下属的清理同样零写入/回滚", async () => {
+  const db = await database();
+  try {
+    await db.exec(`update profiles set membership_status = 'archived' where id = '${secondMember}';
+      update profiles set work_leader_id = '${secondMember}' where id = '${leader}';
+      update profiles set work_leader_id = '${member}' where id = '${otherCompanyMember}';`);
+    const rejected = await db.query<{ result: { reason: string } }>(`select set_work_leaders($1::uuid[], $2) result`, [[member, otherCompanyMember], leader]);
+    assert.equal(rejected.rows[0].result.reason, "cross_company");
+    const stored = () => db.query<{ id: string; work_leader_id: string | null }>(`select id, work_leader_id from profiles order by id`);
+    const before = (await stored()).rows;
+    assert.equal(before.find(row => row.id === leader)?.work_leader_id, secondMember);
+    assert.equal(before.find(row => row.id === otherCompanyMember)?.work_leader_id, member);
+    await db.exec(`create function reject_member_move() returns trigger language plpgsql as $$
+      begin if new.id = '${member}' then raise exception 'injected move failure'; end if; return new; end;
+      $$; create trigger reject_move before update on profiles for each row execute function reject_member_move();`);
+    await assert.rejects(db.query(`select set_work_leader($1, $2)`, [member, leader]), /injected move failure/);
+    assert.deepEqual((await stored()).rows, before);
+  } finally { await db.close(); }
+});

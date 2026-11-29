@@ -78,9 +78,12 @@ begin
   end if;
   v_team_id := v_actor.team_id;
   perform pg_advisory_xact_lock(hashtextextended('work-leaders:' || v_team_id::text, 0));
-  -- 与归档/岗位调整共享行锁，整个批次完成校验后才更新任何成员。
+  -- 连同失效上级、残留下属一起锁定（含外公司），与归档/恢复入职共享行锁。
+  -- 全部按 id 排序取锁；公司事务锁串行分组操作，完整校验后才做任何清理/改挂。
   perform id from public.profiles
-    where team_id = v_team_id and (id = auth.uid() or id = p_leader_id or id = any(p_member_ids))
+    where id = auth.uid() or id = p_leader_id or id = any(p_member_ids)
+      or id = (select work_leader_id from public.profiles where id = p_leader_id)
+      or work_leader_id = any(p_member_ids)
     order by id for update;
   select * into v_actor from public.profiles where id = auth.uid();
   if v_actor.team_id is distinct from v_team_id or v_actor.membership_status is distinct from 'active'
@@ -94,7 +97,10 @@ begin
     if not found then return jsonb_build_object('ok', false, 'reason', 'member_not_found'); end if;
     if v_leader.team_id is distinct from v_team_id then return jsonb_build_object('ok', false, 'reason', 'cross_company'); end if;
     if v_leader.membership_status is distinct from 'active' then return jsonb_build_object('ok', false, 'reason', 'leader_not_active'); end if;
-    if v_leader.work_leader_id is not null then return jsonb_build_object('ok', false, 'reason', 'leader_has_leader'); end if;
+    if exists (select 1 from public.profiles
+      where id = v_leader.work_leader_id and team_id = v_team_id and membership_status = 'active') then
+      return jsonb_build_object('ok', false, 'reason', 'leader_has_leader');
+    end if;
   end if;
 
   for v_member in
@@ -104,7 +110,8 @@ begin
     if v_member.team_id is distinct from v_team_id then return jsonb_build_object('ok', false, 'reason', 'cross_company'); end if;
     if v_member.membership_status is distinct from 'active' then return jsonb_build_object('ok', false, 'reason', 'member_not_active'); end if;
     if p_leader_id = v_member.id then return jsonb_build_object('ok', false, 'reason', 'self_assignment'); end if;
-    if p_leader_id is not null and exists (select 1 from public.profiles where work_leader_id = v_member.id) then
+    if p_leader_id is not null and exists (select 1 from public.profiles
+      where work_leader_id = v_member.id and team_id = v_team_id and membership_status = 'active') then
       return jsonb_build_object('ok', false, 'reason', 'member_is_leader');
     end if;
   end loop;
@@ -113,6 +120,14 @@ begin
   end if;
 
   select jsonb_agg(work_leader_id order by id) into v_previous from public.profiles where id = any(p_member_ids);
+  if p_leader_id is not null then
+    -- 能到这里，上级归属已确认失效；延后到全批校验后清理，拒绝时不留副作用。
+    update public.profiles set work_leader_id = null
+      where id = p_leader_id and work_leader_id is not null;
+    update public.profiles set work_leader_id = null
+      where work_leader_id = any(p_member_ids)
+        and (team_id is distinct from v_team_id or membership_status is distinct from 'active');
+  end if;
   update public.profiles set work_leader_id = p_leader_id
     where id = any(p_member_ids) and work_leader_id is distinct from p_leader_id;
   get diagnostics v_changed = row_count;
