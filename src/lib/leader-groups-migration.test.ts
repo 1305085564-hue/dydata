@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
-const migration = readFileSync(
-  new URL("../../supabase/migrations/20261129120000_leader_based_work_groups.sql", import.meta.url),
-  "utf8",
-);
+const migrations = [
+  "20261129120000_leader_based_work_groups.sql",
+  "20261130032000_fix_work_leader_cloudbase_identity.sql",
+].map((filename) => readFileSync(new URL(`../../supabase/migrations/${filename}`, import.meta.url), "utf8"));
 const actor = "10000000-0000-4000-8000-000000000001";
 const leader = "20000000-0000-4000-8000-000000000002";
 const member = "30000000-0000-4000-8000-000000000003";
@@ -19,8 +19,8 @@ async function database() {
     create role anon;
     create role authenticated;
     create schema auth;
-    create function auth.uid() returns uuid language sql stable as $$
-      select nullif(current_setting('app.user_id', true), '')::uuid
+    create function auth.uid() returns text language sql stable as $$
+      select nullif(current_setting('app.user_id', true), '')
     $$;
     create table public.profiles (
       id uuid primary key,
@@ -38,7 +38,7 @@ async function database() {
       ('${otherCompanyMember}', '外公司成员', '70000000-0000-4000-8000-000000000007', 'active', 'member', 'member');
     select set_config('app.user_id', '${actor}', false);
   `);
-  await db.exec(migration);
+  for (const migration of migrations) await db.exec(migration);
   return db;
 }
 
