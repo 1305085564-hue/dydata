@@ -157,21 +157,35 @@ function buildTitleMarkdown(videoTitle: string | null | undefined, videoUrl: str
   return safeUrl ? `[**《${escapedTitle}》**](${safeUrl})` : `**《${escapedTitle}》**`;
 }
 
+function hasFiniteMetric(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function buildHeaderTitleLine(
   videoTitle: string | null | undefined,
   videoUrl: string | null | undefined,
   grade: BreakoutGrade | null,
   topicTag: string | null | undefined,
 ): string {
-  const parts = [buildTitleMarkdown(videoTitle, videoUrl)];
+  const parts: string[] = [];
   if (grade) {
     parts.push(`<text_tag color='${GRADE_TAG_COLOR[grade]}'>${grade}</text_tag>`);
   }
+  parts.push(buildTitleMarkdown(videoTitle, videoUrl));
   const trimmedTopic = typeof topicTag === "string" ? topicTag.trim() : "";
   if (trimmedTopic) {
     parts.push(`<text_tag color='neutral'>${escapeMarkdown(trimmedTopic)}</text_tag>`);
   }
   return parts.join(" ");
+}
+
+function buildAuthorMetaLine(
+  submitter: string | null | undefined,
+  publishedAt: string | null | undefined,
+  missingRetention: boolean,
+): string {
+  const suffix = missingRetention ? "  ·  留存未录" : "";
+  return `**${displayText(submitter)}**  <font color='grey'>·  发布 ${formatSubmissionShanghaiTime(publishedAt)}${suffix}</font>`;
 }
 
 function formatTonedValue(value: string, tone: EvaluationTone): string {
@@ -187,20 +201,21 @@ function markdownBlock(
   return {
     tag: "markdown" as const,
     text_size: textSize,
+    margin: "0px" as const,
     content,
   };
 }
 
-function heroColumn(label: string, value: string) {
+function heroColumn(label: string, value: string, tone: EvaluationTone = "normal") {
   return {
     tag: "column" as const,
     width: "weighted" as const,
     weight: 1,
     vertical_align: "top" as const,
-    vertical_spacing: "small" as const,
+    vertical_spacing: "0px" as const,
     elements: [
       markdownBlock(`<font color='grey'>${label}</font>`, "notation"),
-      markdownBlock(`**${value}**`, "heading"),
+      markdownBlock(formatTonedValue(value, tone), "heading"),
     ],
   };
 }
@@ -211,27 +226,23 @@ function metricColumn(label: string, value: string, tone: EvaluationTone = "norm
     width: "weighted" as const,
     weight: 1,
     vertical_align: "top" as const,
-    vertical_spacing: "small" as const,
+    vertical_spacing: "0px" as const,
     elements: [
-      markdownBlock(`<font color='grey'>${label}</font>`, "notation"),
-      markdownBlock(formatTonedValue(value, tone), "normal"),
+      markdownBlock(`<font color='grey'>${label}</font>\n${formatTonedValue(value, tone)}`, "notation"),
     ],
   };
 }
 
 function metricColumnSet(
-  columns: ReturnType<typeof metricColumn>[],
-  options: {
-    flexMode: "bisect" | "none";
-    backgroundStyle: "grey" | "default";
-    horizontalSpacing: "small" | "medium";
-  },
+  columns: Array<ReturnType<typeof heroColumn> | ReturnType<typeof metricColumn>>,
+  backgroundStyle: "grey" | "default",
 ) {
   return {
     tag: "column_set" as const,
-    flex_mode: options.flexMode,
-    background_style: options.backgroundStyle,
-    horizontal_spacing: options.horizontalSpacing,
+    flex_mode: "none" as const,
+    background_style: backgroundStyle,
+    horizontal_spacing: "small" as const,
+    margin: "0px" as const,
     columns,
   };
 }
@@ -271,6 +282,64 @@ export function buildFeishuSubmissionCard(input: FeishuSubmissionNotice) {
     standards,
   );
   const retentionAchievementText = formatRetentionAchievement(quality.contentAchievement);
+  const hasRetentionDetails =
+    hasFiniteMetric(metrics.bounce_rate_2s)
+    || hasFiniteMetric(metrics.completion_rate_5s)
+    || hasFiniteMetric(metrics.avg_play_duration)
+    || hasFiniteMetric(metrics.completion_rate);
+  const missingRetention = !hasRetentionDetails && quality.contentAchievement === null;
+
+  const elements: Array<
+    | ReturnType<typeof markdownBlock>
+    | ReturnType<typeof metricColumnSet>
+    | { tag: "hr"; margin: "0px" }
+  > = [
+    markdownBlock(
+      buildHeaderTitleLine(input.videoTitle, input.videoUrl, quality.overallGrade, input.topicTag),
+      "normal",
+    ),
+    markdownBlock(
+      buildAuthorMetaLine(input.submitter, input.publishedAt, missingRetention),
+      "notation",
+    ),
+    metricColumnSet(
+      [
+        heroColumn("播放量", formatSubmissionMetric(metrics.play_count)),
+        heroColumn("净涨粉", formatNetFollowerGain(netFollowerGain)),
+        heroColumn("互动率", interactionRateText, interactionRateTone(rawInteractionRate, metrics.play_count, standards)),
+        heroColumn(
+          "留存达成",
+          retentionAchievementText,
+          contentAchievementTone(quality.contentAchievement, metrics.play_count, standards.minPlayCount),
+        ),
+      ],
+      "grey",
+    ),
+    metricColumnSet(
+      [
+        metricColumn("点赞", formatSubmissionMetric(metrics.likes)),
+        metricColumn("评论", formatSubmissionMetric(metrics.comments)),
+        metricColumn("分享", formatSubmissionMetric(metrics.shares)),
+        metricColumn("收藏", formatSubmissionMetric(metrics.favorites)),
+      ],
+      "default",
+    ),
+  ];
+
+  if (hasRetentionDetails) {
+    elements.push(
+      { tag: "hr" as const, margin: "0px" as const },
+      metricColumnSet(
+        [
+          metricColumn("2秒跳出", formatSubmissionMetric(metrics.bounce_rate_2s, "%"), evaluationTone("bounceRate2s", metrics.bounce_rate_2s, metrics.play_count, standards)),
+          metricColumn("5秒完播", formatSubmissionMetric(metrics.completion_rate_5s, "%"), evaluationTone("completionRate5s", metrics.completion_rate_5s, metrics.play_count, standards)),
+          metricColumn("均播时长", formatSubmissionMetric(metrics.avg_play_duration, "s"), evaluationTone("avgPlayDuration", metrics.avg_play_duration, metrics.play_count, standards)),
+          metricColumn("整体完播", formatSubmissionMetric(metrics.completion_rate, "%"), evaluationTone("completionRate", metrics.completion_rate, metrics.play_count, standards)),
+        ],
+        "default",
+      ),
+    );
+  }
 
   return {
     msg_type: "interactive" as const,
@@ -281,53 +350,9 @@ export function buildFeishuSubmissionCard(input: FeishuSubmissionNotice) {
       },
       body: {
         direction: "vertical" as const,
-        padding: "14px 16px 14px 16px" as const,
-        vertical_spacing: "medium" as const,
-        elements: [
-          markdownBlock(
-            buildHeaderTitleLine(input.videoTitle, input.videoUrl, quality.overallGrade, input.topicTag),
-            "heading",
-          ),
-          markdownBlock(
-            `<font color='grey'>${displayText(input.submitter)}  ·  ${formatSubmissionReportDate(input.reportDate, input.publishedAt)}</font>`,
-            "notation",
-          ),
-          metricColumnSet(
-            [
-              heroColumn("播放量", formatSubmissionMetric(metrics.play_count)),
-              heroColumn("净涨粉", formatNetFollowerGain(netFollowerGain)),
-            ],
-            { flexMode: "bisect", backgroundStyle: "grey", horizontalSpacing: "medium" },
-          ),
-          markdownBlock("<font color='grey'>互动表现</font>", "notation"),
-          metricColumnSet(
-            [
-              metricColumn("点赞", formatSubmissionMetric(metrics.likes)),
-              metricColumn("评论", formatSubmissionMetric(metrics.comments)),
-              metricColumn("分享", formatSubmissionMetric(metrics.shares)),
-              metricColumn("收藏", formatSubmissionMetric(metrics.favorites)),
-              metricColumn("互动率", interactionRateText, interactionRateTone(rawInteractionRate, metrics.play_count, standards)),
-            ],
-            { flexMode: "none", backgroundStyle: "default", horizontalSpacing: "small" },
-          ),
-          { tag: "hr" as const },
-          markdownBlock("<font color='grey'>留存表现</font>", "notation"),
-          metricColumnSet(
-            [
-              metricColumn("2秒跳出", formatSubmissionMetric(metrics.bounce_rate_2s, "%"), evaluationTone("bounceRate2s", metrics.bounce_rate_2s, metrics.play_count, standards)),
-              metricColumn("5秒完播", formatSubmissionMetric(metrics.completion_rate_5s, "%"), evaluationTone("completionRate5s", metrics.completion_rate_5s, metrics.play_count, standards)),
-              metricColumn("均播时长", formatSubmissionMetric(metrics.avg_play_duration, "s"), evaluationTone("avgPlayDuration", metrics.avg_play_duration, metrics.play_count, standards)),
-              metricColumn("整体完播", formatSubmissionMetric(metrics.completion_rate, "%"), evaluationTone("completionRate", metrics.completion_rate, metrics.play_count, standards)),
-              metricColumn("留存达成", retentionAchievementText, contentAchievementTone(quality.contentAchievement, metrics.play_count, standards.minPlayCount)),
-            ],
-            { flexMode: "none", backgroundStyle: "default", horizontalSpacing: "small" },
-          ),
-          { tag: "hr" as const },
-          markdownBlock(
-            `<font color='grey'>发布 ${formatSubmissionShanghaiTime(input.publishedAt)}  ·  提交 ${formatSubmissionShanghaiTime(input.submittedAt)}</font>`,
-            "notation",
-          ),
-        ],
+        padding: "10px 12px 10px 12px" as const,
+        vertical_spacing: "6px" as const,
+        elements,
       },
     },
   };
