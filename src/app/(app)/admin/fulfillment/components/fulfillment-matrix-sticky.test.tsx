@@ -22,7 +22,21 @@ function makeMember() {
     leaveDays: 0,
     waivedDays: 0,
     consecutiveMissing: 0,
-    days: {},
+    days: {
+      "2026-11-05": {
+        userId: "u1",
+        userName: "测试成员",
+        teamId: "t1",
+        teamName: "内容组",
+        date: "2026-11-05",
+        status: "leave" as const,
+        reason: "事假",
+        markedAt: "",
+        markedByName: "管理员",
+        publishedCount: 0,
+        consecutiveMissing: 0,
+      },
+    },
   };
 }
 
@@ -157,6 +171,70 @@ test("FulfillmentMatrixRoster 真实渲染粘性表头、同步横滚并响应�
       sortBtn.dispatchEvent(new FakeMouseEvent("click"));
     });
     assert.deepEqual(sortChanges, ["asc"]);
+  } finally {
+    await unmount();
+    env.cleanup();
+  }
+});
+
+test("清单 25-① + 25-②：22px 色块保持原尺寸且外层单元格满热区可点，点改判动作菜单当场收起不等接口返回", async () => {
+  const env = setupDomTestEnv();
+  let resolveNetwork!: () => void;
+  const markCalls: Array<{ userId: string; date: string; action: string }> = [];
+
+  const { container, unmount } = await env.mount(
+    <FulfillmentMatrixRoster
+      year={2026}
+      month={11}
+      today="2026-11-25"
+      sortDir="desc"
+      emptyText="暂无成员"
+      onCellClick={() => {}}
+      onQuickMarkCell={(userId, date, action) => {
+        markCalls.push({ userId, date, action });
+        return new Promise<void>((resolve) => {
+          resolveNetwork = resolve;
+        });
+      }}
+      onClearManualOverride={() => Promise.resolve()}
+      members={[makeMember()]}
+    />,
+  );
+
+  try {
+    const cellTrigger = container.querySelector('button[data-date="2026-11-05"]');
+    assert.ok(cellTrigger);
+    const parentTd = cellTrigger.parentElement;
+    assert.ok(parentTd);
+    assert.equal(parentTd.tagName, "TD");
+    assert.match(parentTd.className, /\bp-0\b/, "外层 td 应无空白内边距死区");
+    assert.match(cellTrigger.className, /\bw-full\b/, "触发按钮应铺满整个单元格宽度");
+    assert.match(cellTrigger.className, /min-h-\[38px\]/, "触发按钮应覆盖整个单元格高度");
+
+    const chip = cellTrigger.querySelector('[data-cell-chip="true"]');
+    assert.ok(chip);
+    assert.match(chip.className, /size-\[22px\]/, "内部色块保持 22×22px 清爽尺寸不变");
+
+    // 点击满热区打开改判菜单
+    await act(async () => {
+      cellTrigger.dispatchEvent(new FakeMouseEvent("click", { bubbles: true }));
+    });
+    const dialog = container.querySelector('[role="dialog"]');
+    assert.ok(dialog, "点击单元格热区应打开改判菜单");
+
+    // 点击「标为已发」：即使网络请求尚未 resolve，菜单也必须当场立即收起
+    const markPublishedBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("标为已发"),
+    );
+    assert.ok(markPublishedBtn);
+    await act(async () => {
+      markPublishedBtn.dispatchEvent(new FakeMouseEvent("click", { bubbles: true }));
+    });
+
+    assert.equal(container.querySelector('[role="dialog"]'), null, "点击改判菜单后应立即收起，不傻等接口");
+    assert.deepEqual(markCalls, [{ userId: "u1", date: "2026-11-05", action: "confirmed_published" }]);
+
+    resolveNetwork();
   } finally {
     await unmount();
     env.cleanup();

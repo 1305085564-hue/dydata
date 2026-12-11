@@ -18,6 +18,7 @@ export interface DomTestEnv {
   flushAnimationFrames: () => void;
   mount: (element: ReactNode, configureContainer?: (el: FakeElement) => void) => Promise<{
     container: FakeElement;
+    rerender: (nextElement: ReactNode) => Promise<void>;
     unmount: () => Promise<void>;
   }>;
   cleanup: () => void;
@@ -29,6 +30,8 @@ export const GLOBAL_KEYS = [
   "document",
   "navigator",
   "HTMLElement",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
   "Element",
   "Node",
   "Event",
@@ -36,10 +39,13 @@ export const GLOBAL_KEYS = [
   "KeyboardEvent",
   "ResizeObserver",
   "requestAnimationFrame",
+  "cancelAnimationFrame",
 ] as const;
 
 export function setupDomTestEnv(options?: {
   clipboardWriteText?: (text: string) => Promise<void>;
+  navigatorPlatform?: string;
+  navigatorUserAgent?: string;
 }): DomTestEnv {
   const previousDescriptors = new MapLike<string, PropertyDescriptor | undefined>();
   for (const key of GLOBAL_KEYS) {
@@ -49,7 +55,8 @@ export function setupDomTestEnv(options?: {
   const document = new FakeDocument();
   const windowListeners: Record<string, EventListenerFn[]> = {};
   const resizeObservers: ResizeObserverRecord[] = [];
-  const rafQueue: FrameRequestCallback[] = [];
+  const rafQueue = new MapLike<string, FrameRequestCallback | undefined>();
+  let nextRafId = 0;
 
   class FakeResizeObserver {
     private record: ResizeObserverRecord;
@@ -69,10 +76,21 @@ export function setupDomTestEnv(options?: {
   }
 
   const fakeNavigator = {
-    userAgent: "node-dom-harness",
+    platform: options?.navigatorPlatform ?? "Win32",
+    userAgent: options?.navigatorUserAgent ?? "node-dom-harness",
+    userAgentData: { platform: options?.navigatorPlatform ?? "Win32" },
     clipboard: {
       writeText: options?.clipboardWriteText ?? (async () => {}),
     },
+  };
+
+  const requestAnimationFrame = (cb: FrameRequestCallback) => {
+    nextRafId += 1;
+    rafQueue.set(String(nextRafId), cb);
+    return nextRafId;
+  };
+  const cancelAnimationFrame = (id: number) => {
+    rafQueue.set(String(id), undefined);
   };
 
   const fakeWindow = {
@@ -86,20 +104,27 @@ export function setupDomTestEnv(options?: {
     removeEventListener(type: string, fn: EventListenerFn) {
       windowListeners[type] = (windowListeners[type] ?? []).filter((f) => f !== fn);
     },
+    dispatchEvent(event: FakeEvent) {
+      for (const fn of [...(windowListeners[event.type] ?? [])]) {
+        fn(event);
+      }
+      return true;
+    },
     setTimeout: (...args: Parameters<typeof setTimeout>) => globalThis.setTimeout(...args),
     clearTimeout: (id?: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id),
     HTMLIFrameElement: class {},
     HTMLElement: FakeElement,
+    HTMLInputElement: FakeElement,
+    HTMLTextAreaElement: FakeElement,
     Element: FakeElement,
     Node: FakeNode,
     Event: FakeEvent,
+    CustomEvent: FakeEvent,
     MouseEvent: FakeMouseEvent,
     KeyboardEvent: FakeKeyboardEvent,
     ResizeObserver: FakeResizeObserver,
-    requestAnimationFrame: (cb: FrameRequestCallback) => {
-      rafQueue.push(cb);
-      return rafQueue.length;
-    },
+    requestAnimationFrame,
+    cancelAnimationFrame,
   };
 
   const setGlobal = (key: string, value: unknown) => {
@@ -111,13 +136,16 @@ export function setupDomTestEnv(options?: {
   setGlobal("document", document);
   setGlobal("navigator", fakeNavigator);
   setGlobal("HTMLElement", FakeElement);
+  setGlobal("HTMLInputElement", FakeElement);
+  setGlobal("HTMLTextAreaElement", FakeElement);
   setGlobal("Element", FakeElement);
   setGlobal("Node", FakeNode);
   setGlobal("Event", FakeEvent);
   setGlobal("MouseEvent", FakeMouseEvent);
   setGlobal("KeyboardEvent", FakeKeyboardEvent);
   setGlobal("ResizeObserver", FakeResizeObserver);
-  setGlobal("requestAnimationFrame", fakeWindow.requestAnimationFrame);
+  setGlobal("requestAnimationFrame", requestAnimationFrame);
+  setGlobal("cancelAnimationFrame", cancelAnimationFrame);
 
   const roots: Root[] = [];
 
@@ -138,8 +166,13 @@ export function setupDomTestEnv(options?: {
       }
     },
     flushAnimationFrames() {
-      const pending = rafQueue.splice(0, rafQueue.length);
-      for (const cb of pending) cb(16);
+      const ids: number[] = [];
+      for (let i = 1; i <= nextRafId; i += 1) ids.push(i);
+      for (const id of ids) {
+        const cb = rafQueue.get(String(id));
+        rafQueue.set(String(id), undefined);
+        if (cb) cb(16);
+      }
     },
     async mount(element: ReactNode, configureContainer?: (el: FakeElement) => void) {
       const container = document.createElement("div");
@@ -153,6 +186,11 @@ export function setupDomTestEnv(options?: {
       });
       return {
         container,
+        async rerender(nextElement: ReactNode) {
+          await act(async () => {
+            root.render(nextElement);
+          });
+        },
         async unmount() {
           await act(async () => {
             root.unmount();

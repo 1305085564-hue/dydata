@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, Eye, RefreshCw, Loader2, Image as ImageIcon, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { usePlatformShortcuts } from "@/lib/platform-shortcut";
 import { ScreenshotImage } from "@/components/screenshot/screenshot-image";
 import type { SubmissionSlotRole, SubmissionSlotState } from "./提交状态机";
 import { extractClipboardImageFiles } from "./截图粘贴";
@@ -42,7 +43,9 @@ interface SubmissionSlotsProps {
   onDelete: (role: SubmissionSlotRole) => void;
   onRetry?: (role: SubmissionSlotRole) => void;
   onManualFill?: (role: SubmissionSlotRole) => void;
-  /** true 时显示两张卡片；false 时显示大粘贴区（两张没齐前）。由工作区按「两槽齐过 / 编辑」决定 */
+  /** 首张图已收到、第二张未上传时，框底小字「只有一张图，直接展开手填」回调 */
+  onExpandSingleImageManualFill?: () => void;
+  /** true 时显示两张卡片；false 时显示 136px 大粘贴区（两张没齐前不塌缩） */
   showCards: boolean;
   screenshotsRequired?: boolean;
   focusedRole?: SubmissionSlotRole | null;
@@ -67,10 +70,11 @@ function extractImageFiles(fileList: FileList | null): File[] {
 }
 
 /**
- * 截图区：全页唯一的大入口。类型只由位置定：第一张是互动、第二张是留存。
- * 两张没齐时是一块大粘贴区，提示语只看槽位里有没有图（不等识别）：
- * 空 →「把互动截图粘贴或拖进来」；互动已有 →「请再上传留存截图」。
- * 齐了换成两张固定高度的卡片：点卡片空白处换这一张，点小图看大图。整块高度不变，下方不位移。
+ * 截图区：全页唯一的大入口，固定 136px 高度不塌缩。
+ * 两张没齐时保持 136px 大粘贴框：
+ * - 空 →「把互动截图粘贴或拖进来」；
+ * - 仅收到第 1 张互动截图 → 框内左侧展示首张缩略图（支持单张替换/删除），主提示语切换为「互动截图已收到，请继续粘贴完播留存截图」，框底提供「只有一张图，直接展开手填」；
+ * - 第 2 张进入（或点小字手填）后转为两张固定高度卡片。
  */
 export function SubmissionSlotsSection({
   slots,
@@ -79,6 +83,7 @@ export function SubmissionSlotsSection({
   onDelete,
   onRetry,
   onManualFill,
+  onExpandSingleImageManualFill,
   showCards,
   screenshotsRequired = true,
   focusedRole = null,
@@ -87,9 +92,11 @@ export function SubmissionSlotsSection({
   inspectingRole: controlledInspectingRole,
   onInspectRole,
 }: SubmissionSlotsProps) {
+  const shortcuts = usePlatformShortcuts();
   const [isDragOverGlobal, setIsDragOverGlobal] = useState(false);
   const [dragOverRole, setDragOverRole] = useState<SubmissionSlotRole | null>(null);
   const globalFileInputRef = useRef<HTMLInputElement>(null);
+  const singleReplaceInputRef = useRef<HTMLInputElement>(null);
   const slotInputRefs = useRef<Record<SubmissionSlotRole, HTMLInputElement | null>>({
     screenshot_1: null,
     screenshot_2: null,
@@ -130,7 +137,12 @@ export function SubmissionSlotsSection({
   }, [onUploadFiles]);
 
   const dataReceived = slots.screenshot_1.status !== "empty";
+  const firstSlot = slots.screenshot_1;
+  const firstSlotSrc = firstSlot.assetUrl || firstSlot.previewUrl;
+  const firstSlotProcessing = firstSlot.status === "uploading" || firstSlot.status === "recognizing";
   const openGlobalPicker = () => globalFileInputRef.current?.click();
+  const pasteShortcutTitle = `点击选择，或直接粘贴截图（${shortcuts.paste}）`;
+  const emptyCardShortcutTitle = `点击上传，或直接粘贴截图（${shortcuts.paste}）`;
 
   return (
     <div
@@ -162,41 +174,154 @@ export function SubmissionSlotsSection({
           e.target.value = "";
         }}
       />
+      <input
+        ref={singleReplaceInputRef}
+        type="file"
+        accept={ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const files = extractImageFiles(e.target.files);
+          if (files.length > 0) onSelectFile("screenshot_1", files[0]);
+          e.target.value = "";
+        }}
+      />
 
       {!showCards ? (
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label="粘贴或选择截图"
-          title="点击选择，或直接粘贴截图（⌘V / Ctrl+V）"
-          onClick={openGlobalPicker}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              openGlobalPicker();
-            }
-          }}
-          className={cn(
-            "flex h-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 text-center transition-colors",
-            isDragOverGlobal || pulseEmptySlots
-              ? "border-[#D97757]/60 bg-[#D97757]/[0.04] ring-2 ring-status-warning ring-offset-1"
-              : "border-[#D6D3D1] bg-white hover:border-[#78716C]/60",
-          )}
-        >
-          <div className="font-serif text-[20px] leading-tight text-[#141413]">
-            {!screenshotsRequired
-              ? "作品异常时截图可以不交"
-              : dataReceived
-                ? "请再上传留存截图"
-                : "把互动截图粘贴或拖进来"}
+        dataReceived && screenshotsRequired ? (
+          <div
+            data-slot="two-step-paste-box"
+            className={cn(
+              "flex h-full items-center gap-4 rounded-xl border border-dashed px-4 py-2.5 transition-colors",
+              isDragOverGlobal || pulseEmptySlots
+                ? "border-[#D97757]/60 bg-[#D97757]/[0.04] ring-2 ring-status-warning ring-offset-1"
+                : "border-[#D6D3D1] bg-white hover:border-[#78716C]/60",
+            )}
+          >
+            {/* 左侧：已收到的第 1 张互动截图缩略图 + 单张替换/删除 */}
+            <div className="flex shrink-0 flex-col items-center gap-1">
+              {firstSlotSrc ? (
+                <button
+                  ref={(el) => {
+                    triggerRefs.current.screenshot_1 = el;
+                  }}
+                  type="button"
+                  onClick={() => {
+                    if (onPreviewSlot) onPreviewSlot("screenshot_1");
+                    else setInspectingRole("screenshot_1");
+                  }}
+                  aria-label="同屏核对互动数据原图"
+                  title={onPreviewSlot ? "在右侧对照栏看这张" : "点击同屏核对原图"}
+                  className="group/preview relative size-16 cursor-zoom-in overflow-hidden rounded-md border border-[#E2E2DF] bg-[#F1F1F0] outline-none focus-visible:ring-1 focus-visible:ring-[#141413]/20"
+                >
+                  <ScreenshotImage
+                    src={firstSlotSrc}
+                    alt="互动数据"
+                    variant="thumb"
+                    className="h-full w-full object-cover"
+                  />
+                  {firstSlotProcessing ? (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+                      <Loader2 className="size-4 animate-spin text-white" />
+                    </span>
+                  ) : (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 transition-opacity group-hover/preview:opacity-100">
+                      <Eye className="size-3.5 text-white" />
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <span className="flex size-16 items-center justify-center rounded-md border border-[#E2E2DF] bg-[#F1F1F0] text-[#78716C]">
+                  {firstSlotProcessing ? <Loader2 className="size-4 animate-spin" /> : <ImageIcon className="size-4" />}
+                </span>
+              )}
+              <div className="flex items-center gap-1 text-[12px] text-[#78716C]">
+                <button
+                  type="button"
+                  aria-label="替换互动截图"
+                  onClick={() => singleReplaceInputRef.current?.click()}
+                  className="rounded-md px-1.5 py-0.5 hover:bg-[#EBEBE9] hover:text-[#141413] cursor-pointer"
+                >
+                  替换
+                </button>
+                <button
+                  type="button"
+                  aria-label="删除互动截图"
+                  onClick={() => onDelete("screenshot_1")}
+                  className="rounded-md px-1.5 py-0.5 hover:bg-[#EBEBE9] hover:text-status-danger cursor-pointer"
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+
+            {/* 右侧主引导区 + 底部单图直接手填小字入口 */}
+            <div className="flex min-w-0 flex-1 flex-col items-center justify-between self-stretch py-0.5 text-center">
+              <div
+                role="button"
+                tabIndex={0}
+                data-slot="global-paste-trigger"
+                aria-label="粘贴或选择截图"
+                title={pasteShortcutTitle}
+                onClick={openGlobalPicker}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openGlobalPicker();
+                  }
+                }}
+                className="flex w-full flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-[#141413]/20"
+              >
+                <div className="font-serif text-[20px] leading-tight tracking-tight text-[#141413]">
+                  互动截图已收到，请继续粘贴完播留存截图
+                </div>
+                <div className="text-[12px] text-[#78716C] truncate hidden sm:block">
+                  直接按 {shortcuts.paste} 粘贴，或点击此处选择第 2 张截图
+                </div>
+              </div>
+              {onExpandSingleImageManualFill ? (
+                <button
+                  type="button"
+                  data-slot="single-image-manual-entry"
+                  onClick={onExpandSingleImageManualFill}
+                  className="text-[12px] text-[#78716C] underline-offset-2 transition-colors hover:text-[#141413] hover:underline cursor-pointer"
+                >
+                  只有一张图，直接展开手填
+                </button>
+              ) : null}
+            </div>
           </div>
-          <div className="text-[12px] text-[#78716C] truncate hidden sm:block">
-            {dataReceived ? "互动截图已收到" : "一次传两张时，请按互动、留存的顺序上传"}
+        ) : (
+          <div
+            role="button"
+            tabIndex={0}
+            data-slot="global-paste-trigger"
+            aria-label="粘贴或选择截图"
+            title={pasteShortcutTitle}
+            onClick={openGlobalPicker}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openGlobalPicker();
+              }
+            }}
+            className={cn(
+              "flex h-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 text-center transition-colors",
+              isDragOverGlobal || pulseEmptySlots
+                ? "border-[#D97757]/60 bg-[#D97757]/[0.04] ring-2 ring-status-warning ring-offset-1"
+                : "border-[#D6D3D1] bg-white hover:border-[#78716C]/60",
+            )}
+          >
+            <div className="font-serif text-[20px] leading-tight tracking-tight text-[#141413]">
+              {!screenshotsRequired ? "作品异常时截图可以不交" : "把互动截图粘贴或拖进来"}
+            </div>
+            <div className="text-[12px] text-[#78716C] truncate hidden sm:block">
+              一次传两张时，请按互动、留存的顺序上传
+            </div>
+            <span className="inline-flex min-h-[44px] sm:min-h-0 h-8 items-center rounded-md bg-[#D97757] px-4 text-[14px] text-white">
+              选择截图
+            </span>
           </div>
-          <span className="inline-flex min-h-[44px] sm:min-h-0 h-8 items-center rounded-md bg-[#D97757] px-4 text-[14px] text-white">
-            选择截图
-          </span>
-        </div>
+        )
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           {SLOT_META.map((item) => {
@@ -206,7 +331,6 @@ export function SubmissionSlotsSection({
             const isRecognizing = slot.status === "recognizing";
             const isProcessing = isUploading || isRecognizing;
             const hasImage = Boolean(slot.assetUrl || slot.previewUrl);
-            // 只要有图，哪怕识别有缺失，也归为待核对，不亮红灯误导用户重传
             const isError = slot.status === "failed" && !slot.assetUrl;
             const isWarning =
               hasImage &&
@@ -252,10 +376,9 @@ export function SubmissionSlotsSection({
                 role="button"
                 tabIndex={0}
                 aria-label={isEmpty ? `${item.title}截图，点击选择文件` : `${item.title}截图，点击换一张`}
-                title={isEmpty ? "点击上传，或直接粘贴截图（⌘V / Ctrl+V）" : "点击换一张；点小图看大图"}
+                title={isEmpty ? emptyCardShortcutTitle : "点击换一张；点小图看大图"}
                 onClick={() => slotInputRefs.current[item.role]?.click()}
                 onKeyDown={(e) => {
-                  // 只响应卡片本身，卡片里的小图、删除等按钮各管各的
                   if (e.target !== e.currentTarget) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -378,7 +501,6 @@ export function SubmissionSlotsSection({
                   <div
                     className={cn(
                       "flex shrink-0 items-center gap-1 transition-opacity",
-                      // 识别出问题或云端图加载失败时，操作按钮常显；正常时只剩删除，平时隐藏
                       !(needsAction || isCloudFailed) && "sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100",
                     )}
                   >
@@ -463,24 +585,24 @@ export function SubmissionSlotsSection({
         <ScreenshotInspector
           url={(slots[inspectingRole]!.assetUrl || slots[inspectingRole]!.previewUrl)!}
           label={`${SLOT_META.find((s) => s.role === inspectingRole)?.shortTitle || "截图"} · 同屏核对`}
+          tabs={[
+            {
+              key: "screenshot_1",
+              label: "互动",
+              disabled: !Boolean(slots.screenshot_1?.assetUrl || slots.screenshot_1?.previewUrl),
+            },
+            {
+              key: "screenshot_2",
+              label: "留存",
+              disabled: !Boolean(slots.screenshot_2?.assetUrl || slots.screenshot_2?.previewUrl),
+            },
+          ]}
+          activeTabKey={inspectingRole}
+          onSelectTab={(key) => setInspectingRole(key as SubmissionSlotRole)}
           onClose={() => setInspectingRole(null)}
           onReturnFocus={() => triggerRefs.current[inspectingRole]?.focus()}
-          extraActions={SLOT_META.filter(
-            (s) => s.role !== inspectingRole && Boolean(slots[s.role]?.assetUrl || slots[s.role]?.previewUrl),
-          ).map((s) => (
-            <button
-              key={s.role}
-              type="button"
-              onClick={() => setInspectingRole(s.role)}
-              className="rounded-md border border-[#E2E2DF] bg-white px-2 py-0.5 text-[12px] text-[#1F1E1D] hover:bg-[#EBEBE9] cursor-pointer"
-              title={`切换查看${s.shortTitle}`}
-            >
-              看{s.shortTitle.slice(0, 2)}
-            </button>
-          ))}
         />
       )}
-
     </div>
   );
 }

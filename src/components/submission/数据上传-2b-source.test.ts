@@ -20,9 +20,9 @@ test("截图按顺序归位：两张没齐时是粘贴区、提示下一张传�
   assert.match(source, /className="flex h-\[136px\] flex-col"/, "截图区整块高度固定，切换状态时下方不位移");
   assert.match(source, /aria-label="粘贴或选择截图"/);
   assert.match(source, /"把互动截图粘贴或拖进来"/);
-  assert.match(source, /"一次传两张时，请按互动、留存的顺序上传"/);
-  assert.match(source, /"请再上传留存截图"/);
-  assert.match(source, /"互动截图已收到"/);
+  assert.match(source, /一次传两张时，请按互动、留存的顺序上传/);
+  assert.match(source, /互动截图已收到，请继续粘贴完播留存截图/);
+  assert.match(source, /只有一张图，直接展开手填/);
   // 提示语只看槽位有没有图，不等识别
   assert.match(source, /const dataReceived = slots\.screenshot_1\.status !== "empty";/);
   // 「猜类型」整套退役：不再有类型确认按钮和溢出计数

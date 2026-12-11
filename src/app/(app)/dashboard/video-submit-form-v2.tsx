@@ -35,6 +35,7 @@ import {
 import { allocateScreenshotSlots } from "@/lib/video-submit/domain/video-submit-form-model";
 import { buildSubmissionState } from "@/lib/video-submit-workflow/selectors";
 import { listSubmitGaps, resolveFormProgress } from "@/lib/video-submit/domain/submit-gaps";
+import { isApplePlatform } from "@/lib/platform-shortcut";
 import { FormV2Dialogs } from "./form-v2/dialogs";
 import { FormV2RolePicker } from "./form-v2/role-picker";
 import { FormV2SubmitFooter } from "./form-v2/submit-footer";
@@ -211,7 +212,7 @@ export function VideoSubmitFormV2({
       ? "补交"
       : mode === "editToday" || initialSummary
         ? "保存修改"
-        : "提交";
+        : "提交日报";
 
   const scrollToIssueAnchor = useCallback((anchor: IssueAnchor) => {
     scrollToSubmitIssueAnchor(anchor, { onOpenMoreSection: () => ui.setIsMoreOpen(true) });
@@ -335,7 +336,7 @@ export function VideoSubmitFormV2({
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (isSubmittingRef.current) return;
-      const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+      const isMac = isApplePlatform(navigator);
       const cmdEnter = event.key === "Enter" && (isMac ? event.metaKey : event.ctrlKey);
       if (cmdEnter) {
         event.preventDefault();

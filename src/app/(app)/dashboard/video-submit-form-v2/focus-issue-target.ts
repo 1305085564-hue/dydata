@@ -72,7 +72,7 @@ export function focusSubmissionIssueTarget(args: {
   if (anchor === "slots" || missingRequiredSlotsCount > 0) {
     triggerSlotsPulse();
     const slotEl = slotsSectionRef.current?.querySelector<HTMLElement>(
-      '[role="button"][tabindex="0"], [tabindex="0"], button',
+      '[data-slot="global-paste-trigger"], [role="button"][tabindex="0"], [tabindex="0"], button',
     ) ?? slotsSectionRef.current;
     focusWithHighlight(slotEl);
   } else if (anchor === "meta") {
@@ -84,7 +84,16 @@ export function focusSubmissionIssueTarget(args: {
       window.requestAnimationFrame(focusTopicChip);
     }
   } else if (anchor === "publishedAt") {
-    const pubInput = publishedAtSectionRef.current?.querySelector<HTMLElement>("input, button, [tabindex='0']");
-    focusWithHighlight(pubInput ?? publishedAtSectionRef.current);
+    const focusPubInput = () => {
+      const pubInput = publishedAtSectionRef.current?.querySelector<HTMLElement>("input, button, [tabindex='0']");
+      focusWithHighlight(pubInput ?? publishedAtSectionRef.current);
+    };
+    if (publishedAtSectionRef.current?.querySelector("input")) {
+      focusPubInput();
+    } else if (typeof window !== "undefined") {
+      window.requestAnimationFrame(focusPubInput);
+    } else {
+      focusPubInput();
+    }
   }
 }

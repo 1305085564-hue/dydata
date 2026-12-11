@@ -90,9 +90,9 @@ test("提交区吸底在整行上，按钮自己说还差什么", () => {
   assert.match(footer, /<div className="sticky bottom-\[var\(--app-bottom-offset,0px\)\]/);
   assert.doesNotMatch(footer, /md:static/);
   assert.match(footer, /listSubmitGaps\(issueSummary\)/);
-  assert.match(footer, /`还差：\$\{gaps\.map\(\(gap\) => gap\.label\)\.join\("、"\)\}`/);
+  assert.match(footer, /formatSubmitGapButtonLabel\(gaps\)/);
   assert.doesNotMatch(footer, /待补全/);
-  assert.match(pageSource, /isBackfillMode\s*\?\s*"补交"[\s\S]*"保存修改"[\s\S]*: "提交"/);
+  assert.match(pageSource, /isBackfillMode\s*\?\s*"补交"[\s\S]*"保存修改"[\s\S]*: "提交日报"/);
 });
 test("dashboard V2 的团队分工使用内联分段器常态呈现题材与形式", () => {
   assert.match(source, /题材标签/);
@@ -145,21 +145,21 @@ test("dashboard V2 灰态提交按钮仍走 triggerSubmit 给出问题反馈", (
   assert.match(source, /disabled=\{isSubmitting\}/);
   assert.match(source, /aria-disabled=\{!canActuallySubmit \|\| undefined\}/);
   assert.doesNotMatch(source, /disabled=\{isSubmitting \|\| !canActuallySubmit\}/);
-  assert.match(source, /: "bg-\[#F1F1F0\] text-\[#78716C\]\/60 shadow-none/);
-  assert.match(source, /: "bg-\[#F1F1F0\][^"]*hover:bg-\[#F1F1F0\]/);
+  assert.match(source, /: "border border-\[#E2E2DF\] bg-\[#F1F1F0\] text-\[#1F1E1D\] shadow-input/);
+  assert.match(source, /hover:bg-\[#E4E4E1\] active:scale-\[0\.98\]/);
   assert.doesNotMatch(source, /: "disabled:bg-\[#F1F1F0\]/);
   const mergedGreyButtonClasses = cn(buttonVariants({
-    variant: "default",
+    variant: "secondary",
     size: "l",
-    className: "bg-[#F1F1F0] text-[#78716C]/60 shadow-none hover:bg-[#F1F1F0]",
+    className: "border border-[#E2E2DF] bg-[#F1F1F0] text-[#1F1E1D] shadow-input hover:bg-[#E4E4E1] active:scale-[0.98]",
   }));
-  assert.match(mergedGreyButtonClasses, /hover:bg-\[#F1F1F0\]/);
+  assert.match(mergedGreyButtonClasses, /hover:bg-\[#E4E4E1\]/);
   assert.doesNotMatch(mergedGreyButtonClasses, /hover:bg-\[#C46A4D\]/);
   assert.match(source, /if \(cmdEnter\) \{[\s\S]*event\.preventDefault\(\);[\s\S]*triggerSubmit\(\);/);
 });
 
 test("dashboard V2 提交按钮包含快捷键提示并一次展示全部可处理缺项", () => {
-  assert.match(source, /title="⌘\/Ctrl\+Enter 提交"/);
+  assert.match(source, /title=\{`\$\{shortcuts\.submit\} 提交`\}/);
   assert.match(source, /summary\.missingRequiredSlots\.length > 0/);
   assert.match(source, /summary\.processingRequiredSlots\.length > 0/);
   assert.match(source, /summary\.failedRequiredSlots\.length > 0/);

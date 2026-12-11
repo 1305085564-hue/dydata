@@ -16,11 +16,15 @@ import {
   type FocusedFieldSnapshot,
   type MetricGroupItem,
 } from "@/components/submission/metric-group-state";
-
 import {
   getNextMetricFocusTarget,
   getPrevMetricFocusTarget,
+  resolveNextConfirmFocusTarget,
 } from "@/components/submission/metric-focus-flow";
+import {
+  isMetricInputValueValid,
+  METRIC_INPUT_TYPE_BY_FIELD,
+} from "@/lib/dashboard-logic/metric-input-cleaner";
 
 export type MetricGroupHandle = {
   focusMetric: (key: EditableMetricKey) => void;
@@ -49,13 +53,11 @@ interface MetricGroupProps {
   onBlurField?: (key: EditableMetricKey) => void;
   anomalyStatus?: string;
   onCompleteMetrics?: () => void;
+  /** 当存疑/缺漏指标全部核对完毕后自动聚焦到「文案」输入框 */
+  onAllDoubtsResolved?: () => void;
   onInspectScreenshot?: () => void;
   disabledKeys?: EditableMetricKey[];
 }
-
-import {
-  METRIC_INPUT_TYPE_BY_FIELD,
-} from "@/lib/dashboard-logic/metric-input-cleaner";
 
 type MetricItem = MetricGroupItem;
 
@@ -94,6 +96,7 @@ export const MetricGroupSection = forwardRef<MetricGroupHandle, MetricGroupProps
       onBlurField,
       anomalyStatus,
       onCompleteMetrics,
+      onAllDoubtsResolved,
       onInspectScreenshot,
       disabledKeys = [],
     },
@@ -102,6 +105,9 @@ export const MetricGroupSection = forwardRef<MetricGroupHandle, MetricGroupProps
     const retentionOptional = anomalyStatus === "abnormal";
     const [frozenFocus, setFrozenFocus] = useState<FocusedFieldSnapshot | null>(null);
     const [acknowledgedRuleSignatures, setAcknowledgedRuleSignatures] = useState<
+      Partial<Record<EditableMetricKey, string>>
+    >({});
+    const [acknowledgedFieldValues, setAcknowledgedFieldValues] = useState<
       Partial<Record<EditableMetricKey, string>>
     >({});
 
@@ -130,31 +136,36 @@ export const MetricGroupSection = forwardRef<MetricGroupHandle, MetricGroupProps
       };
     }, []);
 
+    const focusAndScrollMetric = useCallback((key: EditableMetricKey, withRing = false) => {
+      const el = inputRefs.current[key];
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus({ preventScroll: true });
+      if (!withRing) return;
+      const highlightClasses = ["ring-2", "ring-status-warning", "ring-offset-1"];
+      el.classList.add(...highlightClasses);
+      const removeHighlight = () => {
+        el.classList.remove(...highlightClasses);
+        el.removeEventListener("input", removeHighlight);
+      };
+      el.addEventListener("input", removeHighlight, { once: true });
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = setTimeout(() => {
+        removeHighlight();
+        highlightTimerRef.current = null;
+      }, 2000);
+    }, []);
+
     useImperativeHandle(
       ref,
       () => ({
         focusMetric: (key: EditableMetricKey) => {
-          const el = inputRefs.current[key];
-          if (!el) return;
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-          el.focus({ preventScroll: true });
-          const highlightClasses = ["ring-2", "ring-status-warning", "ring-offset-1"];
-          el.classList.add(...highlightClasses);
-          const removeHighlight = () => {
-            el.classList.remove(...highlightClasses);
-            el.removeEventListener("input", removeHighlight);
-          };
-          el.addEventListener("input", removeHighlight, { once: true });
-          if (highlightTimerRef.current) {
-            clearTimeout(highlightTimerRef.current);
-          }
-          highlightTimerRef.current = setTimeout(() => {
-            removeHighlight();
-            highlightTimerRef.current = null;
-          }, 2000);
+          focusAndScrollMetric(key, true);
         },
       }),
-      [],
+      [focusAndScrollMetric],
     );
 
     const setRef = useCallback((key: EditableMetricKey) => (el: HTMLInputElement | null) => {
@@ -198,6 +209,51 @@ export const MetricGroupSection = forwardRef<MetricGroupHandle, MetricGroupProps
       acknowledgedRuleSignatures,
     });
 
+    const handleConfirmCellDoubt = (
+      currentKey: EditableMetricKey,
+      field: EditableFieldState,
+      ruleSignature: string | null,
+    ) => {
+      if (ruleSignature) {
+        setAcknowledgedRuleSignatures((current) => ({ ...current, [currentKey]: ruleSignature }));
+      }
+      setAcknowledgedFieldValues((current) => ({ ...current, [currentKey]: field.value }));
+      if (field.source === "ocr" || (field.confidenceLevel && field.confidenceLevel !== "high")) {
+        onFieldChange(currentKey, field.value);
+      }
+
+      const candidates = cells.map((cell) => {
+        const val = cell.field?.value ?? "";
+        const metricType = cell.item.metricType ?? "count";
+        const isInvalid = Boolean(val) && !isMetricInputValueValid(val, metricType);
+        const isBlankRequired =
+          cell.mode === "blank" &&
+          REQUIRED_METRIC_KEYS.includes(cell.item.key) &&
+          !cell.item.optional &&
+          !val.trim();
+        return {
+          key: cell.item.key,
+          disabled: disabledKeys.includes(cell.item.key),
+          needsAttention:
+            cell.item.key !== currentKey &&
+            (cell.mode === "doubt" || cell.mode === "missing" || isBlankRequired || isInvalid),
+        };
+      });
+
+      const nextTarget = resolveNextConfirmFocusTarget(currentKey, candidates);
+      if (nextTarget === "content") {
+        if (onAllDoubtsResolved) {
+          onAllDoubtsResolved();
+        } else if (typeof document !== "undefined") {
+          const contentEl = document.getElementById("content");
+          contentEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+          contentEl?.focus({ preventScroll: true });
+        }
+      } else {
+        focusAndScrollMetric(nextTarget, false);
+      }
+    };
+
     return (
       <motion.div variants={itemVariants} className="space-y-2">
         <div className="flex h-5 items-center justify-between px-2 text-[12px]">
@@ -236,15 +292,8 @@ export const MetricGroupSection = forwardRef<MetricGroupHandle, MetricGroupProps
               disabled={disabledKeys.includes(item.key)}
               onChange={(value) => onFieldChange(item.key, value)}
               onRestoreOcr={onRestoreOcrValue ? () => onRestoreOcrValue(item.key) : undefined}
-              onConfirmDoubt={() => {
-                if (ruleSignature) {
-                  setAcknowledgedRuleSignatures((current) => ({ ...current, [item.key]: ruleSignature }));
-                }
-                if (field.source === "ocr" || (field.confidenceLevel && field.confidenceLevel !== "high")) {
-                  onFieldChange(item.key, field.value);
-                }
-              }}
-              checked={ruleAcknowledged}
+              onConfirmDoubt={() => handleConfirmCellDoubt(item.key, field, ruleSignature)}
+              checked={ruleAcknowledged || acknowledgedFieldValues[item.key] === field.value}
               onFocus={() => {
                 setFrozenFocus({ key: item.key, value: field?.value ?? "" });
                 onFocusField?.(item.key);

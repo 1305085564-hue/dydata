@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { 指标分组区, type MetricGroupHandle } from "@/components/submission/指标分组区";
@@ -35,7 +35,7 @@ export interface FormV2ResultsSectionProps {
   disabledMetricKeys?: EditableMetricKey[];
 }
 
-/** 识别结果：数字、标题、发布时间都以读出来的字呈现；发布时间识别失败时允许手填并进入补交审批。 */
+/** 识别结果：数字、标题、发布时间都以读出来的字呈现；发布时间识别成功时静默纯文字展示，点击才可改；未识别或异常时亮黄框补填。 */
 export function FormV2ResultsSection({
   editing = false,
   metricsSectionRef,
@@ -68,6 +68,22 @@ export function FormV2ResultsSection({
   const editablePublishedAtValue = normalizePublishedAtInputValue(meta.publishedAt);
   const ocrPublishedAtValue = normalizePublishedAtInputValue(meta.ocrPublishedAt);
 
+  // 日常填报下：成功认出合法发布时间时默认静默纯文字展示；点击文字才切换为可编辑时间框
+  const [isEditingPublishedAt, setIsEditingPublishedAt] = useState(false);
+  const [prevOcrPublishedAt, setPrevOcrPublishedAt] = useState(ocrPublishedAtValue);
+  if (prevOcrPublishedAt !== ocrPublishedAtValue) {
+    setPrevOcrPublishedAt(ocrPublishedAtValue);
+    if (ocrPublishedAtValue && isPublishedAtConfirmed(ocrPublishedAtValue.replace("T", " "))) {
+      setIsEditingPublishedAt(false);
+    }
+  }
+
+  const publishedWarningActive =
+    !publishedConfirmed && (inputsOpen.screenshot_2 || hasAttemptedSubmit || isEditingPublishedAt);
+  const showDailyEditableInput =
+    !editing &&
+    (isEditingPublishedAt || (!publishedConfirmed && !slotProcessing.screenshot_2 && (inputsOpen.screenshot_2 || hasAttemptedSubmit)));
+
   return (
     <div className="space-y-3">
       <div ref={metricsSectionRef} data-submit-anchor="metrics">
@@ -85,6 +101,13 @@ export function FormV2ResultsSection({
           onInspectScreenshot={onInspectScreenshot}
           disabledKeys={disabledMetricKeys}
           onCompleteMetrics={() => document.getElementById("video_title")?.focus()}
+          onAllDoubtsResolved={() => {
+            const contentEl = contentTextareaRef.current ?? (typeof document !== "undefined" ? document.getElementById("content") : null);
+            contentEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+            if (contentEl instanceof HTMLElement) {
+              contentEl.focus({ preventScroll: true });
+            }
+          }}
         />
       </div>
 
@@ -118,18 +141,57 @@ export function FormV2ResultsSection({
         <div ref={publishedAtSectionRef} data-submit-anchor="publishedAt" className="flex h-9 items-center gap-3 px-2">
           <span className="w-16 shrink-0 text-[12px] text-[#78716C]">发布时间</span>
           {!editing ? (
-            <Input
-              aria-label={publishedConfirmed ? "修改发布时间" : "手填发布时间"}
-              type="datetime-local"
-              value={editablePublishedAtValue}
-              onChange={(event) => {
-                const value = event.target.value;
-                updateMeta("publishedAt", value);
-                updateMeta("publishedAtText", value.replace("T", " "));
-                updateMeta("publishedAtSource", resolvePublishedAtSource(value, ocrPublishedAtValue));
-              }}
-              className="h-9 min-h-0 flex-1 rounded-md border border-status-warning/50 bg-white px-2 font-sans text-[14px] text-[#141413] shadow-input focus-visible:border-[#78716C] focus-visible:ring-1 focus-visible:ring-[#141413]/10"
-            />
+            showDailyEditableInput ? (
+              <Input
+                aria-label={publishedConfirmed ? "修改发布时间" : "手填发布时间"}
+                type="datetime-local"
+                autoFocus={isEditingPublishedAt}
+                value={editablePublishedAtValue}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  updateMeta("publishedAt", value);
+                  updateMeta("publishedAtText", value.replace("T", " "));
+                  updateMeta("publishedAtSource", resolvePublishedAtSource(value, ocrPublishedAtValue));
+                }}
+                onBlur={() => {
+                  if (isPublishedAtConfirmed(meta.publishedAtText)) {
+                    setIsEditingPublishedAt(false);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && publishedConfirmed) {
+                    event.preventDefault();
+                    setIsEditingPublishedAt(false);
+                  }
+                }}
+                className={cn(
+                  "h-9 min-h-0 flex-1 rounded-md bg-white px-2 font-sans text-[14px] text-[#141413] shadow-input focus-visible:border-[#78716C] focus-visible:ring-1 focus-visible:ring-[#141413]/10",
+                  publishedWarningActive
+                    ? "border border-status-warning/50"
+                    : "border border-[#E2E2DF]",
+                )}
+              />
+            ) : publishedText ? (
+              <button
+                type="button"
+                data-slot="published-at-plain-trigger"
+                aria-label="修改发布时间"
+                title="点击修改发布时间"
+                onClick={() => setIsEditingPublishedAt(true)}
+                className="flex h-9 min-h-0 flex-1 cursor-pointer items-center rounded-md border border-transparent bg-transparent px-2 text-left font-sans text-[14px] tabular-nums text-[#141413] transition-colors hover:bg-[#F1F1F0] focus-visible:border-[#78716C] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#141413]/10"
+              >
+                {publishedText}
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-label="手填发布时间"
+                onClick={() => setIsEditingPublishedAt(true)}
+                className="flex h-9 min-h-0 flex-1 cursor-pointer items-center rounded-md border border-transparent bg-transparent px-2 text-left font-sans text-[14px] text-[#A8A29E] transition-colors hover:bg-[#F1F1F0]"
+              >
+                {slotProcessing.screenshot_2 ? "识别中…" : "从完播截图识别（点击可手填）"}
+              </button>
+            )
           ) : <div
             className={cn(
               "flex h-9 min-h-0 flex-1 items-center rounded-md px-2 font-sans text-[14px] transition-colors",

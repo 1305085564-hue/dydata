@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type RefObject } from "react";
+import { motion } from "framer-motion";
 import { 截图槽位区 } from "@/components/submission/截图槽位区";
 import type { SubmissionSlotRole } from "@/components/submission/提交状态机";
 import { cn } from "@/lib/utils";
@@ -39,9 +40,9 @@ const SLOT_ROLES: SubmissionSlotRole[] = ["screenshot_1", "screenshot_2"];
 
 /**
  * 单栏自上而下：截图 → 识别结果 → 文案 → 更多。视线顺序 = 做事顺序。
- * 两张截图没齐时只露截图这一步（第一张进来后粘贴区只换提示语）；第二张一进来，
- * 截图区换成两张卡片、下方整体出现，识别在后台继续。展开后删掉一张也不收回。
- * 另外两种入口照旧直接展开：「没有截图，直接手填」、编辑已交记录；作品异常不要求截图，也直接展开。
+ * 日常新交作业时：两张截图没齐前保持 136px 大粘贴框不塌缩（第 1 张进来后框内展示首张缩略图与替换/删除，并给「只有一张图，直接展开手填」）；
+ * 第 2 张进入（或点手填）后截图区转为双卡，下方指标核对与文案区做 200ms 柔和淡入展开。
+ * 历史编辑态与“作品被限流或删了”免图态保持直接展开不变。
  */
 export function FormV2Workspace(props: FormV2WorkspaceProps) {
   const {
@@ -71,6 +72,8 @@ export function FormV2Workspace(props: FormV2WorkspaceProps) {
   // 只看槽位里有没有图，不等识别结果；一旦两槽齐过就保持展开
   const [slotsExpanded, setSlotsExpanded] = useState(bothSlotsFilled);
   if (bothSlotsFilled && !slotsExpanded) setSlotsExpanded(true);
+  // 记录初始是否直接展开（历史编辑态、免图态或恢复出双图草稿），仅日常从折叠态展开时做 200ms 柔和淡入
+  const [startedCollapsed] = useState(() => !(editing || bothSlotsFilled || !screenshotsRequired));
 
   const slotProcessing = Object.fromEntries(
     SLOT_ROLES.map((role) => [role, slots[role].status === "uploading" || slots[role].status === "recognizing"]),
@@ -82,9 +85,10 @@ export function FormV2Workspace(props: FormV2WorkspaceProps) {
     ]),
   ) as Record<SubmissionSlotRole, boolean>;
   const showDetails = editing || slotsExpanded || manualEntry || !screenshotsRequired;
-  // 截图区何时换成两张卡片：任一槽有图（让首张图能单独替换/删除/检视）；两槽齐过；编辑态
+  // 仅当两张截图齐过、点击单图/无图直接手填、历史编辑态或异常免图态时才切换为双卡；只传第 1 张时保持 136px 大粘贴框不塌缩
   const anySlotFilled = SLOT_ROLES.some((role) => slots[role].status !== "empty");
-  const showSlotCards = slotsExpanded || anySlotFilled || editing;
+  const showSlotCards = showDetails;
+  const shouldFadeInDetails = startedCollapsed && !editing && screenshotsRequired;
   const [inspectingRole, setInspectingRole] = useState<SubmissionSlotRole | null>(null);
   const currentStep = resolveSubmitStep(issueSummary);
   const moreOpen = isMoreOpen || (hasAttemptedSubmit && issueSummary.topicTagMissing);
@@ -113,6 +117,7 @@ export function FormV2Workspace(props: FormV2WorkspaceProps) {
           showCards={showSlotCards}
           inspectingRole={inspectingRole}
           onInspectRole={setInspectingRole}
+          onExpandSingleImageManualFill={() => setManualEntry(true)}
           onManualFill={(role) => {
             updateSlotsState((current) => {
               const hasUploadedScreenshot = Boolean(current[role].assetUrl);
@@ -180,10 +185,14 @@ export function FormV2Workspace(props: FormV2WorkspaceProps) {
             </div>
           ) : !showDetails && (
             <div className="flex shrink-0 items-center gap-2 text-[#78716C]">
-              <button type="button" onClick={() => setManualEntry(true)} className="hover:text-[#141413] hover:underline cursor-pointer">
-                没有截图，直接手填
-              </button>
-              <span aria-hidden className="text-[#A8A29E]">·</span>
+              {!anySlotFilled && (
+                <>
+                  <button type="button" onClick={() => setManualEntry(true)} className="hover:text-[#141413] hover:underline cursor-pointer">
+                    没有截图，直接手填
+                  </button>
+                  <span aria-hidden className="text-[#A8A29E]">·</span>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -201,7 +210,13 @@ export function FormV2Workspace(props: FormV2WorkspaceProps) {
       )}
 
       {showDetails && (
-        <>
+        <motion.div
+          data-slot="workspace-details-panel"
+          initial={shouldFadeInDetails ? { opacity: 0, y: 4 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-5"
+        >
           <FormV2ResultsSection
             {...props}
             slotProcessing={slotProcessing}
@@ -217,7 +232,7 @@ export function FormV2Workspace(props: FormV2WorkspaceProps) {
             meta={meta}
             videoFieldsEnabled={videoFieldsEnabled}
           />
-        </>
+        </motion.div>
       )}
     </div>
   );

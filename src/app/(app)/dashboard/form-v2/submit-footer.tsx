@@ -4,8 +4,13 @@ import { Button } from "@/components/ui/button";
 import { WithdrawPendingButton } from "@/components/video-submit/withdraw-pending-button";
 import { cn } from "@/lib/utils";
 import type { ExtendedSubmissionIssueSummary } from "@/components/submission/填报表单状态";
-import { listSubmitGaps, SUBMIT_SLOT_LABELS } from "@/lib/video-submit/domain/submit-gaps";
+import {
+  formatSubmitGapButtonLabel,
+  listSubmitGaps,
+  SUBMIT_SLOT_LABELS,
+} from "@/lib/video-submit/domain/submit-gaps";
 import { shouldShowAppealSubmitAction, type AppealStatus } from "@/lib/dashboard-logic/appeal-submit-state";
+import { usePlatformShortcuts } from "@/lib/platform-shortcut";
 
 export const SLOT_LABELS = SUBMIT_SLOT_LABELS;
 
@@ -34,9 +39,9 @@ export interface FormV2SubmitFooterProps {
 }
 
 /**
- * 提交区：吸底在整行上（不吸在按钮上），按钮自己说还差什么。
- * 缺项文字来自 `listSubmitGaps(issueSummary)`，与页头状态句同一来源；
- * 灰态按钮仍可点，点了走 triggerSubmit 跳到第一处缺项。
+ * 提交区：吸底在整行上（不吸在按钮上），按钮自己说去补齐什么。
+ * 缺项文字来自 `listSubmitGaps(issueSummary)`，多项最多列前两项，使用清晰可读的次级深灰字色、悬停加深与按压微反馈；
+ * 仅在全部必填项齐备时切换为全页唯一的陶土橙实底主按钮。
  */
 export function FormV2SubmitFooter({
   canActuallySubmit,
@@ -60,12 +65,13 @@ export function FormV2SubmitFooter({
   isSubmitting,
   submitButtonLabel,
 }: FormV2SubmitFooterProps) {
+  const shortcuts = usePlatformShortcuts();
   const gaps = listSubmitGaps(issueSummary);
   const label = isSubmitting
     ? submitButtonLabel
     : canActuallySubmit
       ? submitButtonLabel
-      : `还差：${gaps.map((gap) => gap.label).join("、")}`;
+      : formatSubmitGapButtonLabel(gaps);
   const appealLabel = appealStatus === "pending"
     ? "已提交审批"
     : appealStatus === "resume_pending"
@@ -118,7 +124,7 @@ export function FormV2SubmitFooter({
       ) : (
         <Button
           type="button"
-          title="⌘/Ctrl+Enter 提交"
+          title={`${shortcuts.submit} 提交`}
           variant={canActuallySubmit && !isSubmitting ? "default" : "secondary"}
           size="l"
           onClick={triggerSubmit}
@@ -128,7 +134,7 @@ export function FormV2SubmitFooter({
             "max-w-[70%] shrink-0 truncate px-5 text-[14px] select-none cursor-pointer",
             canActuallySubmit && !isSubmitting
               ? ""
-              : "bg-[#F1F1F0] text-[#78716C]/60 shadow-none hover:bg-[#F1F1F0] disabled:cursor-not-allowed disabled:opacity-100",
+              : "border border-[#E2E2DF] bg-[#F1F1F0] text-[#1F1E1D] shadow-input hover:bg-[#E4E4E1] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-100",
           )}
         >
           <span className="truncate">{label}</span>

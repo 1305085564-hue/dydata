@@ -12,6 +12,10 @@ export class FakeNode {
     this.ownerDocument = doc;
   }
 
+  get parentElement(): FakeElement | null {
+    return this.parentNode instanceof FakeElement ? this.parentNode : null;
+  }
+
   get firstChild(): FakeNode | null {
     return this.childNodes[0] ?? null;
   }
@@ -24,6 +28,15 @@ export class FakeNode {
     if (!this.parentNode) return null;
     const idx = this.parentNode.childNodes.indexOf(this);
     return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+  }
+
+  contains(target: FakeNode | null): boolean {
+    let cur: FakeNode | null = target;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentNode;
+    }
+    return false;
   }
 
   appendChild<T extends FakeNode>(child: T): T {
@@ -86,7 +99,10 @@ export class FakeComment extends FakeNode {
 }
 
 export function matchesSimpleSelector(el: FakeElement, sel: string): boolean {
-  const attrMatch = sel.match(/^([a-z0-9-]+)?\[([^=\]]+)(?:="([^"]*)")?\]$/i);
+  if (sel.startsWith("#")) {
+    return el.getAttribute("id") === sel.slice(1);
+  }
+  const attrMatch = sel.match(/^([a-z0-9-]+)?\[([^=\]]+)(?:=['"]?([^'"\]]*)['"]?)?\]$/i);
   if (attrMatch) {
     const [, tag, attr, expected] = attrMatch;
     if (tag && el.tagName.toLowerCase() !== tag.toLowerCase()) return false;
@@ -96,6 +112,17 @@ export function matchesSimpleSelector(el: FakeElement, sel: string): boolean {
   return el.tagName.toLowerCase() === sel.toLowerCase();
 }
 
+export function findClosestElement(start: FakeElement | null, selectorList: string): FakeElement | null {
+  const parts = selectorList.split(",").map((s) => s.trim()).filter(Boolean);
+  let cur: FakeElement | null = start;
+  while (cur) {
+    const node = cur;
+    if (parts.some((sel) => matchesSimpleSelector(node, sel))) return node;
+    cur = node.parentElement;
+  }
+  return null;
+}
+
 export class FakeElement extends FakeNode {
   tagName: string;
   namespaceURI: string;
@@ -103,9 +130,11 @@ export class FakeElement extends FakeNode {
   style: Record<string, string> = {};
   listeners: Record<string, EventListenerFn[]> = {};
   disabled = false;
+  tabIndex = 0;
   clientWidth = 0;
   scrollWidth = 0;
   scrollLeft = 0;
+  private _value = "";
 
   constructor(tag: string, doc: FakeDocument, ns = "http://www.w3.org/1999/xhtml") {
     super(1, doc);
@@ -115,6 +144,48 @@ export class FakeElement extends FakeNode {
 
   get nodeName() {
     return this.tagName;
+  }
+
+  get id() {
+    return this.attributes.id ?? "";
+  }
+
+  set id(val: string) {
+    this.attributes.id = String(val);
+  }
+
+  get type() {
+    return this.attributes.type ?? "";
+  }
+
+  set type(val: string) {
+    this.attributes.type = String(val);
+  }
+
+  get value() {
+    return this._value;
+  }
+
+  set value(val: string) {
+    const str = val == null ? "" : String(val);
+    this._value = str;
+    this.attributes.value = str;
+  }
+
+  get classList() {
+    const read = () => (this.className ? this.className.split(/\s+/).filter(Boolean) : []);
+    return {
+      add: (...tokens: string[]) => {
+        const set = new Set(read());
+        for (const t of tokens) if (t) set.add(t);
+        this.className = [...set].join(" ");
+      },
+      remove: (...tokens: string[]) => {
+        const drop = new Set(tokens);
+        this.className = read().filter((t) => !drop.has(t)).join(" ");
+      },
+      contains: (token: string) => read().includes(token),
+    };
   }
 
   get firstElementChild(): FakeElement | null {
@@ -137,8 +208,33 @@ export class FakeElement extends FakeNode {
     this.attributes.href = value;
   }
 
+  focus() {
+    if (this.ownerDocument) {
+      this.ownerDocument.activeElement = this;
+    }
+  }
+
+  blur() {
+    if (this.ownerDocument && this.ownerDocument.activeElement === this) {
+      this.ownerDocument.activeElement = null;
+    }
+  }
+
+  scrollIntoView() {
+    // no-op in headless fake DOM
+  }
+
+  getClientRects() {
+    return [this.getBoundingClientRect()];
+  }
+
+  closest(selectorList: string): FakeElement | null {
+    return findClosestElement(this, selectorList);
+  }
+
   setAttribute(key: string, value: string) {
     this.attributes[key] = String(value);
+    if (key === "value") this._value = String(value);
   }
 
   getAttribute(key: string): string | null {
@@ -183,11 +279,12 @@ export class FakeElement extends FakeNode {
   }
 
   querySelectorAll(selector: string): FakeElement[] {
+    const parts = selector.split(",").map((s) => s.trim()).filter(Boolean);
     const out: FakeElement[] = [];
     const walk = (node: FakeNode) => {
       for (const child of node.childNodes) {
         if (child instanceof FakeElement) {
-          if (matchesSimpleSelector(child, selector)) out.push(child);
+          if (parts.some((sel) => matchesSimpleSelector(child, sel))) out.push(child);
           walk(child);
         }
       }
@@ -220,6 +317,7 @@ export function dispatchBubble(start: FakeElement, event: FakeEvent): boolean {
 export class FakeDocument extends FakeNode {
   documentElement: FakeElement;
   body: FakeElement;
+  activeElement: FakeElement | null = null;
   listeners: Record<string, EventListenerFn[]> = {};
 
   constructor() {
@@ -244,6 +342,18 @@ export class FakeDocument extends FakeNode {
 
   createComment(data: string) {
     return new FakeComment(data, this);
+  }
+
+  getElementById(id: string): FakeElement | null {
+    return this.documentElement.querySelector(`#${id}`);
+  }
+
+  querySelector(selector: string): FakeElement | null {
+    return this.documentElement.querySelector(selector);
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.documentElement.querySelectorAll(selector);
   }
 
   addEventListener(type: string, fn: EventListenerFn) {

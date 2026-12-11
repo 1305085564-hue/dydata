@@ -144,7 +144,7 @@ const MENU_ACTIONS: { action: ManualFulfillmentMarkStatus; label: string }[] = [
 ];
 
 const MENU_BUTTON =
-  "flex h-8 items-center justify-center rounded-md border border-[#E2E2DF] bg-white text-[14px] text-[#1F1E1D] transition-colors hover:bg-[#EBEBE9]";
+  "flex h-8 items-center justify-center rounded-md border border-[#E2E2DF] bg-white text-[14px] text-[#1F1E1D] transition-colors hover:bg-[#EBEBE9] cursor-pointer";
 
 const NAME_COL = "w-[144px] min-w-[144px] max-w-[144px]";
 const MONTH_COL = "w-[148px] min-w-[148px] max-w-[148px]";
@@ -248,9 +248,11 @@ export function FulfillmentMatrixRoster({
       ? getTooltipPlacement(activeCell.rect, window.innerWidth, window.innerHeight)
       : undefined;
 
-  const runAndClose = async (task: () => Promise<void>) => {
-    await task();
+  /** 改判菜单点击当场收起，后台静默执行乐观更新与请求，杜绝等待期间粘滞与连点重复提交。 */
+  const closeAndRun = (task: () => Promise<void>) => {
     setOpenMenuCell(null);
+    setHoveredCell(null);
+    void task();
   };
 
   const reviewLeave = async (action: "approved" | "rejected") => {
@@ -406,40 +408,52 @@ export function FulfillmentMatrixRoster({
                       const appeal = appealMap.get(`${member.userId}_${dateKey}`);
                       const hasPending = Boolean(record?.pendingExemption) || Boolean(appeal);
                       const cell = { member, dateKey, day, status, record, appeal };
+                      const resolveAnchorRect = (btn: HTMLButtonElement) => {
+                        const chip = btn.querySelector<HTMLElement>("[data-cell-chip]");
+                        return chip ? chip.getBoundingClientRect() : btn.getBoundingClientRect();
+                      };
                       return (
                         <td
                           key={day}
                           className={cn(
-                            "py-1.5",
-                            index === 0 ? "pl-2.5 pr-0.5" : index === dayNumbers.length - 1 ? "pl-0.5 pr-2.5" : "px-0.5",
+                            "p-0 align-middle",
                             (dateKey === today || day === activeDay) && !isRowActive && "bg-[#F7F7F6]",
                           )}
                         >
                           <button
                             type="button"
                             data-date={dateKey}
+                            data-slot="fulfillment-cell-trigger"
                             aria-label={`${member.userName} ${month}月${day}日：${getStatusLabel(status)}${hasPending ? "，有待审" : ""}`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setOpenMenuCell({ ...cell, rect: e.currentTarget.getBoundingClientRect() });
+                              setOpenMenuCell({ ...cell, rect: resolveAnchorRect(e.currentTarget) });
                               setHoveredCell(null);
                             }}
                             onMouseEnter={(e) => {
                               if (openMenuCell) return;
-                              setHoveredCell({ ...cell, rect: e.currentTarget.getBoundingClientRect() });
+                              setHoveredCell({ ...cell, rect: resolveAnchorRect(e.currentTarget) });
                             }}
                             onMouseLeave={() => setHoveredCell(null)}
                             className={cn(
-                              "relative mx-auto flex size-[22px] items-center justify-center rounded-md border cursor-pointer transition-colors duration-150 hover:border-[#78716C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-info/20",
-                              CELL_TONE_CLASS[getCellTone(status)],
-                              hasPending && PENDING_CELL_CLASS,
+                              "group/cell flex min-h-[38px] w-full cursor-pointer items-center justify-center py-1.5 focus-visible:outline-none",
+                              index === 0 ? "pl-2.5 pr-0.5" : index === dayNumbers.length - 1 ? "pl-0.5 pr-2.5" : "px-0.5",
                             )}
                           >
-                            {record?.publishedCount != null && record.publishedCount >= 2 && (
-                              <span className="pointer-events-none text-[12px] leading-none tabular-nums text-[#1F1E1D]">
-                                {record.publishedCount}
-                              </span>
-                            )}
+                            <span
+                              data-cell-chip="true"
+                              className={cn(
+                                "relative flex size-[22px] items-center justify-center rounded-md border transition-colors duration-150 group-hover/cell:border-[#78716C] group-focus-visible/cell:ring-2 group-focus-visible/cell:ring-status-info/20",
+                                CELL_TONE_CLASS[getCellTone(status)],
+                                hasPending && PENDING_CELL_CLASS,
+                              )}
+                            >
+                              {record?.publishedCount != null && record.publishedCount >= 2 && (
+                                <span className="pointer-events-none text-[12px] leading-none tabular-nums text-[#1F1E1D]">
+                                  {record.publishedCount}
+                                </span>
+                              )}
+                            </span>
                           </button>
                         </td>
                       );
@@ -554,7 +568,7 @@ export function FulfillmentMatrixRoster({
                       type="button"
                       className={MENU_BUTTON}
                       onClick={() =>
-                        void runAndClose(() => onQuickMarkCell(openMenuCell.member.userId, openMenuCell.dateKey, action))
+                        closeAndRun(() => onQuickMarkCell(openMenuCell.member.userId, openMenuCell.dateKey, action))
                       }
                     >
                       {label}
@@ -567,7 +581,7 @@ export function FulfillmentMatrixRoster({
                       type="button"
                       className={cn(MENU_BUTTON, "w-full")}
                       onClick={() =>
-                        void runAndClose(() => onClearManualOverride(openMenuCell.member.userId, openMenuCell.dateKey))
+                        closeAndRun(() => onClearManualOverride(openMenuCell.member.userId, openMenuCell.dateKey))
                       }
                     >
                       撤掉人工标记，按系统判定
@@ -584,11 +598,11 @@ export function FulfillmentMatrixRoster({
                   setOpenMenuCell(null);
                   onCellClick(member, dateKey);
                 }}
-                className="text-[#1F1E1D] hover:underline underline-offset-2"
+                className="text-[#1F1E1D] hover:underline underline-offset-2 cursor-pointer"
               >
                 看 {openMenuCell.member.userName} 这个月 →
               </button>
-              <button type="button" onClick={() => setOpenMenuCell(null)} className="text-[#78716C] hover:text-[#141413]">
+              <button type="button" onClick={() => setOpenMenuCell(null)} className="text-[#78716C] hover:text-[#141413] cursor-pointer">
                 关闭
               </button>
             </div>

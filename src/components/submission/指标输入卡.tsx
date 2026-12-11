@@ -100,7 +100,8 @@ export function MetricInputCard({
 
   return (
     <div className="flex min-w-0 flex-col gap-1" title={hint}>
-      <div className="flex h-5 items-center justify-between gap-1 px-2">
+      {/* 顶栏固定 24px 高度槽位：承载「没问题」≥24px 胶囊热区与非法输入红色提示，下方标题行 1 像素不跳 */}
+      <div className="flex h-6 items-center justify-between gap-1 px-2">
         <Label
           htmlFor={`metric-${field.key}`}
           title={`${label}${suffix ? `（${suffix}）` : ""}${optional ? " · 选填" : ""}`}
@@ -111,20 +112,24 @@ export function MetricInputCard({
           {optional && mode === "blank" && !suffix ? <span className="ml-1 opacity-70">选填</span> : null}
         </Label>
         <div className="flex shrink-0 items-center gap-1 text-[12px]">
-          {mode === "doubt" ? (
+          {hasInvalidInput ? (
+            <span role="alert" className="whitespace-nowrap text-[12px] leading-none text-status-danger">
+              请输入有效数字
+            </span>
+          ) : mode === "doubt" ? (
             <>
               <span className="text-status-warning-text">请核对</span>
               <button
                 type="button"
+                data-slot="confirm-doubt-pill"
                 onClick={() => {
                   if (onConfirmDoubt) {
                     onConfirmDoubt();
                   } else {
                     onChange(field.value);
                   }
-                  localRef.current?.focus({ preventScroll: true });
                 }}
-                className="text-[#78716C] underline-offset-2 hover:text-[#141413] hover:underline cursor-pointer"
+                className="inline-flex h-6 min-h-[24px] items-center rounded-full border border-[#E2E2DF] bg-white px-2 text-[12px] text-[#1F1E1D] shadow-input transition-colors duration-150 hover:bg-[#EBEBE9] hover:text-[#141413] cursor-pointer"
               >
                 没问题
               </button>
@@ -204,11 +209,7 @@ export function MetricInputCard({
           )}
         />
       )}
-      {hasInvalidInput ? (
-        <p role="alert" className="px-2 text-[12px] text-status-danger">
-          请输入有效数字
-        </p>
-      ) : hint ? (
+      {!hasInvalidInput && hint ? (
         // 原因写在格子下方：触屏和不悬停时也看得到，title 只作补充
         <p className="px-2 text-[12px] leading-4 text-[#78716C]">{hint}</p>
       ) : null}

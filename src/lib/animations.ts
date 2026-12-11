@@ -232,12 +232,13 @@ interface UseCountUpOptions extends CountUpFormatOptions {
   start?: number;
 }
 
-export function useCountUp(target: number, duration = ANIMATION_TIMINGS.number, startOnMount = true, options: UseCountUpOptions = {}) {
+export function useCountUp(target: number, duration = ANIMATION_TIMINGS.number, startOnMount = false, options: UseCountUpOptions = {}) {
   const isHydrated = useHydrated();
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [value, setValue] = useState(startOnMount ? options.start ?? 0 : target);
+  const initialBaseline = startOnMount && options.start !== undefined ? options.start : target;
+  const [value, setValue] = useState(initialBaseline);
   const frameRef = useRef<number | null>(null);
-  const previousTargetRef = useRef(startOnMount ? options.start ?? 0 : target);
+  const previousTargetRef = useRef(initialBaseline);
   const hasStartedRef = useRef(false);
 
   useEffect(() => {
@@ -245,11 +246,15 @@ export function useCountUp(target: number, duration = ANIMATION_TIMINGS.number, 
       return;
     }
 
-    const from = hasStartedRef.current ? previousTargetRef.current : options.start ?? 0;
+    const from = hasStartedRef.current
+      ? previousTargetRef.current
+      : startOnMount && options.start !== undefined
+        ? options.start
+        : target;
     const to = target;
     previousTargetRef.current = to;
 
-    if (!startOnMount && !hasStartedRef.current) {
+    if ((!startOnMount || options.start === undefined) && !hasStartedRef.current) {
       hasStartedRef.current = true;
       frameRef.current = window.requestAnimationFrame(() => setValue(to));
       return () => {

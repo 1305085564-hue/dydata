@@ -1,4 +1,5 @@
 import type {
+  FulfillmentDayRecord,
   FulfillmentMemberSummary,
   FulfillmentStatus,
 } from "@/types/fulfillment";
@@ -54,17 +55,68 @@ export function formatDisplayDate(date: string, today: string) {
   return `${m}月${d}日`;
 }
 
+function recomputeMemberSummary(
+  member: FulfillmentMemberSummary,
+  nextDays: Record<string, FulfillmentDayRecord>,
+): FulfillmentMemberSummary {
+  let publishedDays = 0;
+  let leaveDays = 0;
+  let waivedDays = 0;
+  let absentDays = 0;
+  let unconfirmedDays = 0;
+  let publishedCount = 0;
+  let requiredCount = 0;
+
+  Object.values(nextDays).forEach((d) => {
+    publishedCount += d.publishedCount;
+    if (isFulfilledFulfillmentStatus(d.status)) publishedDays++;
+    else if (d.status === "leave") leaveDays++;
+    else if (isWaivedFulfillmentStatus(d.status)) waivedDays++;
+    else if (d.status === "absent") absentDays++;
+    else if (d.status === "unconfirmed") unconfirmedDays++;
+    if (countsTowardFulfillmentRequirement(d.status)) {
+      requiredCount++;
+    }
+  });
+
+  return {
+    ...member,
+    consecutiveMissing: 0,
+    publishedDays,
+    leaveDays,
+    waivedDays,
+    absentDays,
+    unconfirmedDays,
+    publishedCount,
+    requiredCount,
+    remainingCount: Math.max(0, requiredCount - publishedCount),
+    fulfillmentRate:
+      requiredCount > 0
+        ? Math.round((publishedCount / requiredCount) * 100)
+        : 0,
+    days: nextDays,
+  };
+}
+
+/** 撤掉人工标记后的系统默认判定状态：当天已有作品则为已发，否则回退待确认（后台静默刷新再对齐豁免授权）。 */
+export function resolveClearedOverrideStatus(
+  record?: Pick<FulfillmentDayRecord, "publishedCount"> | null,
+): FulfillmentStatus {
+  return (record?.publishedCount ?? 0) > 0 ? "published" : "unconfirmed";
+}
+
 export function updateMemberDayOptimistically(
   members: FulfillmentMemberSummary[],
   userId: string,
   date: string,
   status: FulfillmentStatus,
   reason = "",
+  markedByName = "您",
 ): FulfillmentMemberSummary[] {
   return members.map((m) => {
     if (m.userId !== userId) return m;
     const originalRecord = m.days[date];
-    const newRecord = {
+    const newRecord: FulfillmentDayRecord = {
       ...originalRecord,
       userId,
       userName: m.userName,
@@ -73,45 +125,32 @@ export function updateMemberDayOptimistically(
       date,
       status,
       reason,
-      markedByName: "您",
+      markedAt: originalRecord?.markedAt ?? "",
+      markedByName,
       publishedCount: originalRecord?.publishedCount || 0,
       consecutiveMissing: 0,
     };
     const nextDays = { ...m.days, [date]: newRecord };
+    return recomputeMemberSummary(m, nextDays);
+  });
+}
 
-    let publishedDays = 0;
-    let leaveDays = 0;
-    let waivedDays = 0;
-    let absentDays = 0;
-    let publishedCount = 0;
-    let requiredCount = 0;
-    Object.values(nextDays).forEach((d) => {
-      publishedCount += d.publishedCount;
-      if (isFulfilledFulfillmentStatus(d.status)) publishedDays++;
-      else if (d.status === "leave") leaveDays++;
-      else if (isWaivedFulfillmentStatus(d.status)) waivedDays++;
-      else if (d.status === "absent") absentDays++;
-      if (countsTowardFulfillmentRequirement(d.status)) {
-        requiredCount++;
-      }
-    });
-
-    return {
-      ...m,
-      consecutiveMissing: 0,
-      publishedDays,
-      leaveDays,
-      waivedDays,
-      absentDays,
-      publishedCount,
-      requiredCount,
-      remainingCount: Math.max(0, requiredCount - publishedCount),
-      fulfillmentRate:
-        requiredCount > 0
-          ? Math.round((publishedCount / requiredCount) * 100)
-          : 0,
-      days: nextDays,
-    };
+/** 单格精准回滚：仅还原目标 (userId, date) 的原记录并重算该成员统计，不覆盖其他格子的并发操作。 */
+export function restoreMemberDayRecord(
+  members: FulfillmentMemberSummary[],
+  userId: string,
+  date: string,
+  previousRecord: FulfillmentDayRecord | undefined,
+): FulfillmentMemberSummary[] {
+  return members.map((m) => {
+    if (m.userId !== userId) return m;
+    const nextDays = { ...m.days };
+    if (previousRecord) {
+      nextDays[date] = previousRecord;
+    } else {
+      delete nextDays[date];
+    }
+    return recomputeMemberSummary(m, nextDays);
   });
 }
 

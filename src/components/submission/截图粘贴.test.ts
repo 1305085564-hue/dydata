@@ -34,7 +34,7 @@ test("空截图卡悬停时轻提示可直接粘贴", () => {
     "utf8",
   );
 
-  assert.match(source, /⌘V \/ Ctrl\+V/);
+  assert.match(source, /usePlatformShortcuts\(\)/);
   assert.match(source, /truncate hidden sm:block/);
   assert.doesNotMatch(source, /truncate hidden xs:block/);
 });

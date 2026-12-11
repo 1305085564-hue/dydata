@@ -4,6 +4,7 @@ import {
   METRIC_TAB_ORDER,
   getNextMetricFocusTarget,
   getPrevMetricFocusTarget,
+  resolveNextConfirmFocusTarget,
 } from "./metric-focus-flow";
 import type { EditableMetricKey } from "@/components/submission/提交状态机";
 
@@ -56,4 +57,33 @@ test("支持自定义 tabOrder 序列", () => {
   assert.equal(getNextMetricFocusTarget("completion_rate", customOrder), "video_title");
   assert.equal(getPrevMetricFocusTarget("likes", customOrder), "play_count");
   assert.equal(getPrevMetricFocusTarget("play_count", customOrder), null);
+});
+
+test("resolveNextConfirmFocusTarget: 确认当前存疑数字后自动连跳至下一个待核对或必填缺漏格，末尾回绕，全清后落入文案框", () => {
+  const baseCandidates = METRIC_TAB_ORDER.map((key) => ({
+    key,
+    needsAttention: false,
+    disabled: false,
+  }));
+
+  // 1. 当前格后面还有待核对或必填缺漏格（跳过已稳态和禁用格）
+  const withTrailingIssues = baseCandidates.map((item) => {
+    if (item.key === "avg_play_ratio") return { ...item, needsAttention: true, disabled: true };
+    if (item.key === "shares" || item.key === "completion_rate") return { ...item, needsAttention: true };
+    return item;
+  });
+  assert.equal(resolveNextConfirmFocusTarget("follower_gain", withTrailingIssues), "shares");
+  assert.equal(resolveNextConfirmFocusTarget("shares", withTrailingIssues), "completion_rate");
+
+  // 2. 当前格在后排，前面还有未处理的待核对格，应平滑回绕过去
+  const withEarlierIssue = baseCandidates.map((item) =>
+    item.key === "likes" ? { ...item, needsAttention: true } : item,
+  );
+  assert.equal(resolveNextConfirmFocusTarget("completion_rate", withEarlierIssue), "likes");
+
+  // 3. 所有待核对/缺漏数字均已处理完毕，焦点落入 content（「文案」输入框）
+  const onlyCurrentHadIssue = baseCandidates.map((item) =>
+    item.key === "likes" ? { ...item, needsAttention: true } : item,
+  );
+  assert.equal(resolveNextConfirmFocusTarget("likes", onlyCurrentHadIssue), "content");
 });

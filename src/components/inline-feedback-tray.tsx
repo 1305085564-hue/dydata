@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, Loader2, PenLine, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
+import { usePlatformShortcuts } from "@/lib/platform-shortcut";
 
 export interface InlineFeedbackTrayProps {
   initialAction?: "approved" | "rejected";
@@ -28,6 +29,7 @@ export function InlineFeedbackTray({
 }: InlineFeedbackTrayProps) {
   const [feedback, setFeedback] = useState("");
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
+  const shortcuts = usePlatformShortcuts();
   const isApprove = initialAction === "approved";
 
   const trimmed = feedback.trim();
@@ -42,10 +44,10 @@ export function InlineFeedbackTray({
   };
 
   const placeholder = required
-    ? "输入驳回原因（必填，⌘Enter 发送）..."
+    ? `输入驳回原因（必填，${shortcuts.submit} 发送）...`
     : isApprove
-      ? "输入同行批注或提醒（选填，按 ⌘Enter 发送）..."
-      : "输入拒绝原因或建议（选填，按 ⌘Enter 发送）...";
+      ? `输入同行批注或提醒（选填，按 ${shortcuts.submit} 发送）...`
+      : `输入拒绝原因或建议（选填，按 ${shortcuts.submit} 发送）...`;
 
   return (
     <motion.div
