@@ -7,7 +7,6 @@ import {
   countsTowardFulfillmentRequirement,
   isFulfilledFulfillmentStatus,
   isWaivedFulfillmentStatus,
-  FULFILLMENT_ACTION_LABELS,
   type ManualFulfillmentMarkStatus,
 } from "@/lib/fulfillment-status";
 import { dispatchFulfillmentDataChanged } from "@/lib/fulfillment-sync";

@@ -163,7 +163,7 @@ export function useApprovalUndoQueue({
   const wasOpenRef = useRef(open);
   useEffect(() => {
     if (wasOpenRef.current && !open) {
-      flushToImmediateCommit();
+      queueMicrotask(flushToImmediateCommit);
     }
     wasOpenRef.current = open;
   }, [flushToImmediateCommit, open]);
