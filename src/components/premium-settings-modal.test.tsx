@@ -108,6 +108,7 @@ test("清单 13：设置弹窗使用 200ms 无回弹过渡、未保存改名关�
     const confirmedNotice = mounted.container.querySelector('[data-slot="account-switch-confirmed"]');
     assert.ok(confirmedNotice, "点击切换账号后应展示原地轻确认状态提示");
     assert.match(confirmedNotice.textContent ?? "", /已切换为当前账号/);
+    assert.equal(getDashboardSnapshot().selectedAccountId, "acc-2");
   } finally {
     await mounted.unmount();
     env.cleanup();

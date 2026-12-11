@@ -227,7 +227,8 @@ export function ContentDetailDialog({
   useEffect(() => {
     if (!open) return;
     const handleEscKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]")) return;
       if (previewIndex !== null) return;
       if (showPatch24h) return;
       if (showConfirmTrash || showConfirmPurge || showConfirmRestore) {

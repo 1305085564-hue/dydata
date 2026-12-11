@@ -1,5 +1,7 @@
 "use server";
 
+import { MEMBER_ARCHIVE_BATCH_SIZE, type MemberArchiveResult } from "@/lib/modules/domain/batch-archive";
+import { getUserPermissions } from "@/lib/permissions";
 import { actionName, validActionIds } from "@/lib/server-action-input";
 import type { RestoreMemberActionResult } from "@/lib/member-lifecycle";
 import type { ReviewDecision } from "@/lib/豁免流程";
@@ -47,6 +49,21 @@ export async function archiveMember(
 ): Promise<{ error?: string }> {
   if (!validActionIds(targetUserId) || typeof reason !== "string" || !reason.trim() || reason.length > 500) return { error: "成员编号或归档原因格式不正确" };
   return archiveMemberImplementation(targetUserId, reason);
+}
+
+export async function archiveMemberBatch(ids: string[], reason: string): Promise<MemberArchiveResult[]> {
+  if (!Array.isArray(ids) || ids.length > MEMBER_ARCHIVE_BATCH_SIZE || new Set(ids).size !== ids.length) {
+    throw new Error("批量归档参数格式不正确");
+  }
+  const permissions = await getUserPermissions();
+  if (!permissions?.permissions.manage_members) {
+    return ids.map((id) => ({ id, error: "无权限归档成员" }));
+  }
+  const outcomes = await Promise.allSettled(ids.map((id) => archiveMember(id, reason)));
+  return outcomes.map((outcome, index) => ({
+    id: ids[index],
+    error: outcome.status === "fulfilled" ? outcome.value.error : "未能确认归档结果，请刷新后重试",
+  }));
 }
 
 export async function restoreMember(targetUserId: string): Promise<RestoreMemberActionResult> {

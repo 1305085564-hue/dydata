@@ -1,5 +1,5 @@
 import type { EventListenerFn } from "./dom-events";
-import type { FakeEvent } from "./dom-events";
+import { FakeEvent } from "./dom-events";
 
 export class FakeNode {
   nodeType: number;
@@ -218,6 +218,10 @@ export class FakeElement extends FakeNode {
     if (this.ownerDocument && this.ownerDocument.activeElement === this) {
       this.ownerDocument.activeElement = null;
     }
+  }
+
+  click() {
+    if (!this.disabled) this.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
   }
 
   scrollIntoView() {

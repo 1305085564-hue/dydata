@@ -4,11 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 import { DEFAULT_EVALUATION_STANDARDS } from "@/lib/evaluation-standards";
+import { EvaluationStandardsTabs } from "./evaluation-standards-tabs";
 import {
-  EvaluationStandardsTabs,
   createEvaluationStandardsDraft,
   parseEvaluationStandardsDraft,
-} from "./evaluation-standards-tabs";
+} from "./evaluation-standards-draft";
 
 test("输入草稿保留字符串，空值不能在保存校验时变成 0", () => {
   const draft = createEvaluationStandardsDraft(DEFAULT_EVALUATION_STANDARDS);

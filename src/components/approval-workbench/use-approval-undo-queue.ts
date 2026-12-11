@@ -68,12 +68,6 @@ export function useApprovalUndoQueue({
 }) {
   const [undoList, setUndoList] = useState<ActiveUndoItem[]>([]);
   const [queuedEntries, setQueuedEntries] = useState<UndoEntry[]>([]);
-  const onExpireRef = useRef(onExpire);
-
-  useEffect(() => {
-    onExpireRef.current = onExpire;
-  }, [onExpire]);
-
   const [controller] = useState(() =>
     createUndoQueueController<UndoEntry>({
       onChange: (snapshots) => {
@@ -81,12 +75,16 @@ export function useApprovalUndoQueue({
         const activeIds = new Set(snapshots.map((s) => s.id));
         setQueuedEntries((prev) => (prev.every((e) => activeIds.has(e.id)) ? prev : prev.filter((e) => activeIds.has(e.id))));
       },
-      onExpire: (expired) => {
-        setQueuedEntries((prev) => prev.filter((e) => e.id !== expired.id));
-        onExpireRef.current(expired);
-      },
+      onExpire: () => {},
     }),
   );
+
+  useEffect(() => {
+    controller.setOnExpire((expired) => {
+      setQueuedEntries((prev) => prev.filter((entry) => entry.id !== expired.id));
+      onExpire(expired);
+    });
+  }, [controller, onExpire]);
 
   const schedule = useCallback((entry: Omit<UndoEntry, "id">) => {
     if (entry.requestIds.length === 0) return;
@@ -124,9 +122,9 @@ export function useApprovalUndoQueue({
     setUndoList([]);
     setQueuedEntries([]);
     for (const entry of entries) {
-      onExpireRef.current(entry);
+      onExpire(entry);
     }
-  }, [controller]);
+  }, [controller, onExpire]);
 
   // 浏览器标签页真正关闭 / 刷新时：使用 keepalive 兜底补发
   const flushKeepaliveOnUnload = useCallback(() => {

@@ -128,8 +128,7 @@ test("D5：云端草稿图加载失败后展示失败兜底态，支持重试加
     assert.ok(retryBtn, "失败兜底态必须提供重试加载按钮");
     assert.ok(reuploadBtn, "失败兜底态必须提供重传按钮");
 
-    const fileInputs = findElements(mounted.container, (el) => el.tagName === "INPUT");
-    const slot1Input = fileInputs[1];
+    const slot1Input = mounted.container.querySelector('[data-submit-slot="screenshot_1"]')?.querySelector('input[type="file"]');
     assert.ok(slot1Input, "应存在互动截图槽位文件选择器");
     let filePickerClicked = false;
     (slot1Input as unknown as { click: () => void }).click = () => {

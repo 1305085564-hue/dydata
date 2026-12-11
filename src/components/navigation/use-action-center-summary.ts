@@ -16,7 +16,7 @@ export function useActionCenterSummary(userId: string) {
   const applySequenceRef = useRef(0);
 
   const sync = useCallback(
-    async ({ force = false }: { force?: boolean } = {}) => {
+    async ({ force = false, onApply }: { force?: boolean; onApply?: () => void } = {}) => {
       const cached = getCachedActionCenterSummary(userId);
       if (!force && cached) setSummary(cached);
       setLoading(true);
@@ -24,7 +24,9 @@ export function useActionCenterSummary(userId: string) {
       const applySequence = ++applySequenceRef.current;
       try {
         const nextSummary = await requestActionCenterSummary(userId, force);
-        if (applySequence === applySequenceRef.current) setSummary(nextSummary);
+        if (applySequence !== applySequenceRef.current) return null;
+        onApply?.();
+        setSummary(nextSummary);
         return nextSummary;
       } catch {
         if (applySequence === applySequenceRef.current) setError("暂时没同步到最新");

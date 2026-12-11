@@ -177,7 +177,7 @@ export function PremiumSettingsAccountsTab({
             setIsAddingAccount(!isAddingAccount);
             setAddAccountError("");
           }}
-          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 bg-[#F3F3F2] hover:bg-[#EBEBE9] text-[#1F1E1D] px-3 py-1.5 rounded-md text-[12px] font-normal transition-colors cursor-pointer"
+          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 bg-[#F1F1F0] hover:bg-[#EBEBE9] text-[#1F1E1D] px-3 py-1.5 rounded-md text-[12px] font-normal transition-colors cursor-pointer"
         >
           <Plus className="size-3.5" />
           新账号

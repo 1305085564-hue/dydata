@@ -356,6 +356,7 @@ export function ComputePoolPanel({ focusRequest = null }: { focusRequest?: Model
 
   // 「去修 →」：切到模型视角，保证目标模型在列表里，再滚过去
   const handledFocusSeq = useRef(0);
+  const poolToolbarRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!focusRequest || focusRequest.seq === handledFocusSeq.current) return;
     handledFocusSeq.current = focusRequest.seq;
@@ -368,11 +369,31 @@ export function ComputePoolPanel({ focusRequest = null }: { focusRequest?: Model
 
   useEffect(() => {
     if (!focusedModelId || viewMode !== "model") return;
+    let card: HTMLElement | null = null;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const highlight = () => {
+      window.removeEventListener("scroll", followScroll, true);
+      card?.classList.add("animate-warm-focus-breathe");
+    };
+    const followScroll = () => {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(highlight, 120);
+    };
     const frame = requestAnimationFrame(() => {
-      const card = document.querySelector(`[${MODEL_CARD_ATTR}="${CSS.escape(focusedModelId)}"]`);
-      card?.scrollIntoView({ behavior: "smooth", block: "start" });
+      card = document.querySelector<HTMLElement>(`[${MODEL_CARD_ATTR}="${CSS.escape(focusedModelId)}"]`);
+      if (!card) return;
+      const toolbarHeight = poolToolbarRef.current?.offsetHeight ?? 64;
+      card.style.scrollMarginTop = `calc(var(--app-top-offset) + ${toolbarHeight}px)`;
+      window.addEventListener("scroll", followScroll, { capture: true, passive: true });
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+      followScroll();
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settleTimer);
+      window.removeEventListener("scroll", followScroll, true);
+      card?.classList.remove("animate-warm-focus-breathe");
+    };
   }, [focusedModelId, viewMode, focusRequest?.seq]);
 
   const filterOptions: Array<{ value: ShelveFilter; label: string }> = [
@@ -409,6 +430,7 @@ export function ComputePoolPanel({ focusRequest = null }: { focusRequest?: Model
 
       {/* 一条吸顶工具栏：视角 · 在用/要处理/全部 · 搜索 ｜ 检查一遍 · 接入新渠道 */}
       <div
+        ref={poolToolbarRef}
         data-slot="ai-pool-toolbar"
         className="sticky top-[var(--app-top-offset)] z-[var(--z-sticky-nav)] -mx-1 px-1 py-2 bg-[#FCFCFB]/85 backdrop-blur-md flex flex-wrap items-center gap-3"
       >

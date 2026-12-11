@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useRef,
   useState,
   useTransition,
   useMemo,
@@ -33,6 +34,7 @@ import {
   assignOrphanExemptionMember,
   rejectOrphanExemptionRequest,
   archiveMember,
+  archiveMemberBatch,
   restoreMember,
 } from "../actions";
 
@@ -46,6 +48,7 @@ import { useMemberAiActions } from "./member-ai-actions";
 import { ALL_TEAMS_ID, getVisibleTeamOptions, resolveSelectedTeamAfterTeamDelete, type TeamViewTeamOption } from "@/lib/modules/domain/team-view-logic";
 import { resolveAdminModulesAccess } from "./member-access";
 import { useMemberWorkspace } from "./member-workspace";
+import { archiveMemberGroups, projectArchivedMember } from "@/lib/modules/domain/batch-archive";
 import { countUnassigned } from "@/lib/modules/domain/members-page-view";
 
 export type { AdminModulesContentProps, PendingRequest, ProfileSummary, TeamOption } from "@/lib/modules/types";
@@ -115,6 +118,8 @@ export function AdminModulesContentV3({
   const [restoreTarget, setRestoreTarget] = useState<ProfileSummary | null>(null);
   const [batchArchiveOpen, setBatchArchiveOpen] = useState(false);
   const [batchArchiveReason, setBatchArchiveReason] = useState("");
+  const [batchArchiveProgress, setBatchArchiveProgress] = useState<{ completed: number; total: number } | null>(null);
+  const batchArchiveInFlight = useRef(false);
   const [roleChangeConfirm, setRoleChangeConfirm] = useState<{
     memberId: string;
     memberName: string;
@@ -342,20 +347,7 @@ export function AdminModulesContentV3({
         feedbackToast.error("归档失败", { description: res.error });
         return;
       }
-      const archivedItem: ProfileSummary = {
-        ...target,
-        membership_status: "archived",
-        archived_at: new Date().toISOString(),
-        archive_reason: reason,
-        archive_snapshot: {
-          team_id: target.team_id,
-          team_name: target.team_name,
-          role: target.role,
-          company_role: target.company_role ?? null,
-        },
-        team_id: null,
-        team_name: null,
-      };
+      const archivedItem = projectArchivedMember(target, reason);
       setLocalArchivedProfiles((prev) => [archivedItem, ...prev]);
       feedbackToast.success(`成员「${target.name}」已归档并封禁登录`);
       router.refresh();
@@ -363,7 +355,7 @@ export function AdminModulesContentV3({
   };
 
   const handleBatchArchive = () => {
-    if (selectedMemberIds.length === 0) return;
+    if (batchArchiveInFlight.current || selectedMemberIds.length === 0) return;
     const reason = batchArchiveReason.trim();
     if (!reason) {
       feedbackToast.warning("批量归档原因还没填");
@@ -371,49 +363,32 @@ export function AdminModulesContentV3({
     }
     const ids = [...selectedMemberIds];
     const prevProfiles = localProfiles;
+    batchArchiveInFlight.current = true;
+    setBatchArchiveProgress({ completed: 0, total: ids.length });
     setBatchArchiveOpen(false);
     setBatchArchiveReason("");
 
     startTransition(async () => {
-      let failCount = 0;
-      let lastErr = "";
-      const successIds: string[] = [];
-
-      for (const id of ids) {
-        const res = await archiveMember(id, reason);
-        if (res.error) {
-          failCount++;
-          lastErr = res.error;
-        } else {
-          successIds.push(id);
-        }
-      }
+      const { successIds, failures } = await archiveMemberGroups(
+        ids,
+        (group) => archiveMemberBatch(group, reason),
+        (completed, total) => setBatchArchiveProgress({ completed, total }),
+      );
 
       if (successIds.length > 0) {
         const newlyArchived = prevProfiles
           .filter((p) => successIds.includes(p.id))
-          .map((p) => ({
-            ...p,
-            membership_status: "archived" as const,
-            archived_at: new Date().toISOString(),
-            archive_reason: reason,
-            archive_snapshot: {
-              team_id: p.team_id,
-              team_name: p.team_name,
-              role: p.role,
-              company_role: p.company_role ?? null,
-            },
-            team_id: null,
-            team_name: null,
-          }));
+          .map((p) => projectArchivedMember(p, reason));
         setLocalProfiles((prev) => prev.filter((p) => !successIds.includes(p.id)));
         setLocalArchivedProfiles((prev) => [...newlyArchived, ...prev]);
       }
       setSelectedMemberIds([]);
+      batchArchiveInFlight.current = false;
+      setBatchArchiveProgress(null);
 
-      if (failCount > 0) {
-        feedbackToast.warning(`部分账号归档完成：成功 ${successIds.length} 位，失败 ${failCount} 位`, {
-          description: lastErr,
+      if (failures.length > 0) {
+        feedbackToast.warning(`成员归档结果：成功 ${successIds.length} 位，失败 ${failures.length} 位`, {
+          description: failures[0].error,
         });
       } else {
         feedbackToast.success(`成功批量归档 ${successIds.length} 位成员账号`);
@@ -742,6 +717,7 @@ export function AdminModulesContentV3({
       </section>
 
       <MemberBatchActions
+          progress={batchArchiveProgress}
           selectedMemberIds={selectedMemberIds}
           canManageMembers={canManageMembers}
           localTeams={localTeams}

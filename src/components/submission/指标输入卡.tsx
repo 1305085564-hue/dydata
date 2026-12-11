@@ -61,6 +61,7 @@ interface MetricInputCardProps {
   optional?: boolean;
   disabled?: boolean;
   hint?: string;
+  warning?: string;
   inputRef?: React.Ref<HTMLInputElement>;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
@@ -80,6 +81,7 @@ export function MetricInputCard({
   optional = false,
   disabled = false,
   hint,
+  warning,
   inputRef,
   onKeyDown,
 }: MetricInputCardProps) {
@@ -92,7 +94,7 @@ export function MetricInputCard({
   );
   const displayValue = field.value;
   const canRestoreOcr = Boolean(onRestoreOcr) && canRestoreOcrValue(field);
-  const isBoxed = mode === "doubt" || mode === "missing";
+  const isBoxed = mode === "doubt" || mode === "missing" || Boolean(warning);
   const hasInvalidInput = Boolean(displayValue) && !isMetricInputValueValid(displayValue, metricType);
   const checkedByHand =
     checked ||
@@ -161,6 +163,7 @@ export function MetricInputCard({
       ) : (
         <Input
           id={`metric-${field.key}`}
+          aria-describedby={!hasInvalidInput && (warning || hint) ? `metric-note-${field.key}` : undefined}
           ref={localRef}
           type="text"
           inputMode="decimal"
@@ -209,10 +212,13 @@ export function MetricInputCard({
           )}
         />
       )}
-      {!hasInvalidInput && hint ? (
-        // 原因写在格子下方：触屏和不悬停时也看得到，title 只作补充
-        <p className="px-2 text-[12px] leading-4 text-[#78716C]">{hint}</p>
-      ) : null}
+      <p
+        id={`metric-note-${field.key}`}
+        className={cn("h-4 truncate px-2 text-[12px] leading-4", warning ? "text-status-warning-text" : "text-[#78716C]")}
+        title={warning || hint}
+      >
+        {!hasInvalidInput && (warning || hint)}
+      </p>
     </div>
   );
 }

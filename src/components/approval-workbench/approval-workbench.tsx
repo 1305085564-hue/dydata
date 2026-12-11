@@ -6,7 +6,7 @@
  * 「等你批」一批就完，「等你处理」要跳去别处；撤回固定在底栏，列表不跳。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { toast } from "sonner";
@@ -60,7 +60,7 @@ export function ApprovalWorkbench({
 
   const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onOptimisticDeltaChange?.(optimisticPendingDelta);
   }, [onOptimisticDeltaChange, optimisticPendingDelta]);
 

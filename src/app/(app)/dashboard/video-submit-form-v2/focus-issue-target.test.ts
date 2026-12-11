@@ -29,7 +29,6 @@ function createBaseArgs() {
     args: {
       anchor: null as "slots" | "metrics" | "topicTag" | "meta" | "publishedAt" | null,
       invalidKey: null as "play_count" | "videoTitle" | "content" | "topicTag" | null,
-      missingRequiredSlotsCount: 0,
       focusWithHighlight: (el: HTMLElement | null) => {
         highlighted.push(el);
       },
@@ -119,4 +118,16 @@ test("题材标签原本折叠时等下一帧渲染完成后优先聚焦到选�
   } finally {
     (globalThis as { window?: unknown }).window = prevWindow;
   }
+});
+
+test("手填区已经展开时，去补齐跳到缺少的留存截图格", () => {
+  const ctx = createBaseArgs();
+  const interaction = createFakeElement();
+  const retention = createFakeElement();
+  ctx.args.slotsSectionRef.current = {
+    querySelector: (selector: string) => selector === '[data-submit-slot="screenshot_2"]' ? retention : interaction,
+  } as unknown as HTMLDivElement;
+  focusSubmissionIssueTarget({ ...ctx.args, anchor: "slots", slotRole: "screenshot_2" });
+  assert.equal(ctx.getSlotsPulsed(), 1);
+  assert.deepEqual(ctx.highlighted, [retention]);
 });

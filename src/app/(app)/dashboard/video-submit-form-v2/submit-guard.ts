@@ -29,7 +29,6 @@ export interface SubmitGuardInput {
   focusIssueTarget: (
     anchor: IssueAnchor,
     invalidKey: ExtendedSubmissionIssueSummary["firstInvalidFieldKey"],
-    missingRequiredSlotsCount?: number,
   ) => void;
 }
 
@@ -69,7 +68,6 @@ export function runPreSubmitGuard(input: SubmitGuardInput): boolean {
     focusIssueTarget(
       issueSummary.firstIssueAnchor,
       issueSummary.firstInvalidFieldKey,
-      issueSummary.missingRequiredSlots.length,
     );
     return false;
   }

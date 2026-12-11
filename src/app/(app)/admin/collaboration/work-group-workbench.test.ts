@@ -68,8 +68,8 @@ test("P3.1: 协作管理具备按岗位与按小队双模式切换，进组用 p
 
 test("D1: 协作入口诊断把接口返回的 contentQuality 透传到详情状态", () => {
   const diagnosisHandler =
-    collaborationWorkbenchSource.match(
-      /const openDiagnosisByReportId = useCallback\(async \(reportId: string\) => \{[\s\S]*?\n  \}, \[openingReportId\]\);/,
+    readFileSync(new URL("./use-collaboration-diagnosis.ts", import.meta.url), "utf8").match(
+      /const openDiagnosisByReportId = useCallback\(async \(reportId: string, preview\?: WorkReviewPreviewInfo\) => \{[\s\S]*?\n  \}, \[openingReportId\]\);/,
     )?.[0] ?? "";
 
   assert.match(diagnosisHandler, /contentQuality\?: CollaborationDiagnosisDetail\["contentQuality"\];/);

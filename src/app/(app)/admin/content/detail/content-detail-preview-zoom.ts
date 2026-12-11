@@ -3,7 +3,7 @@ export const MAX_LIGHTBOX_ZOOM = 3;
 export const CLICK_LIGHTBOX_ZOOM = 2;
 export const WHEEL_LIGHTBOX_ZOOM_STEP = 0.25;
 export const LIGHTBOX_DRAG_THRESHOLD_PX = 4;
-const BASE_MAX_PAN_PX = 420;
+type LightboxSize = { width: number; height: number };
 
 export interface LightboxZoomState {
   scale: number;
@@ -25,12 +25,14 @@ export function clampLightboxOffset(
   offsetX: number,
   offsetY: number,
   scale: number,
+  size: LightboxSize,
 ): { offsetX: number; offsetY: number } {
   if (scale <= MIN_LIGHTBOX_ZOOM) return { offsetX: 0, offsetY: 0 };
-  const maxPan = Math.round((scale - MIN_LIGHTBOX_ZOOM) * BASE_MAX_PAN_PX);
+  const maxX = (scale - MIN_LIGHTBOX_ZOOM) * size.width / 2;
+  const maxY = (scale - MIN_LIGHTBOX_ZOOM) * size.height / 2;
   return {
-    offsetX: clampNumber(Math.round(offsetX), -maxPan, maxPan),
-    offsetY: clampNumber(Math.round(offsetY), -maxPan, maxPan),
+    offsetX: clampNumber(Math.round(offsetX), -maxX, maxX),
+    offsetY: clampNumber(Math.round(offsetY), -maxY, maxY),
   };
 }
 
@@ -42,6 +44,7 @@ export function toggleLightboxClickZoom(current: LightboxZoomState): LightboxZoo
 export function applyLightboxWheelZoom(
   current: LightboxZoomState,
   deltaY: number,
+  size: LightboxSize,
 ): LightboxZoomState {
   if (!Number.isFinite(deltaY) || deltaY === 0) return current;
   const delta = deltaY < 0 ? WHEEL_LIGHTBOX_ZOOM_STEP : -WHEEL_LIGHTBOX_ZOOM_STEP;
@@ -50,7 +53,7 @@ export function applyLightboxWheelZoom(
   );
   if (nextScale <= MIN_LIGHTBOX_ZOOM) return INITIAL_LIGHTBOX_ZOOM;
   const ratio = current.scale > 0 ? nextScale / current.scale : 1;
-  const clamped = clampLightboxOffset(current.offsetX * ratio, current.offsetY * ratio, nextScale);
+  const clamped = clampLightboxOffset(current.offsetX * ratio, current.offsetY * ratio, nextScale, size);
   return { scale: nextScale, ...clamped };
 }
 
@@ -59,8 +62,9 @@ export function applyLightboxDragPan(
   deltaX: number,
   deltaY: number,
   scale: number,
+  size: LightboxSize,
 ): { offsetX: number; offsetY: number } {
-  return clampLightboxOffset(startOffset.offsetX + deltaX, startOffset.offsetY + deltaY, scale);
+  return clampLightboxOffset(startOffset.offsetX + deltaX, startOffset.offsetY + deltaY, scale, size);
 }
 
 export function stepLightboxIndex(

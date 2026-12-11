@@ -434,7 +434,10 @@ export function FulfillmentMatrixRoster({
                               if (openMenuCell) return;
                               setHoveredCell({ ...cell, rect: resolveAnchorRect(e.currentTarget) });
                             }}
-                            onMouseLeave={() => setHoveredCell(null)}
+                            onMouseLeave={(event) => {
+                              if (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-slot=fulfillment-cell-trigger]")) return;
+                              setHoveredCell(null);
+                            }}
                             className={cn(
                               "group/cell flex min-h-[38px] w-full cursor-pointer items-center justify-center py-1.5 focus-visible:outline-none",
                               index === 0 ? "pl-2.5 pr-0.5" : index === dayNumbers.length - 1 ? "pl-0.5 pr-2.5" : "px-0.5",
@@ -481,17 +484,18 @@ export function FulfillmentMatrixRoster({
         <span className="text-[#A8A29E]">格子里的数字 = 当天发了几条 · 点格子可改判</span>
       </div>
 
-      {hoveredCell && tooltipPosition && !openMenuCell && (
-        <div
-          style={{
-            position: "fixed",
-            top: tooltipPosition.top,
-            left: tooltipPosition.left,
-            transform: tooltipPosition.transform,
-            zIndex: 50,
-          }}
-          className="pointer-events-none w-64 space-y-1 rounded-xl border border-[#E2E2DF] bg-white p-3 text-[12px] text-[#78716C] shadow-claude-float"
-        >
+      <div
+        data-slot="fulfillment-hover-detail"
+        hidden={!hoveredCell || !tooltipPosition || Boolean(openMenuCell)}
+        style={hoveredCell && !openMenuCell && tooltipPosition ? {
+          top: tooltipPosition.top,
+          left: tooltipPosition.left,
+          transform: tooltipPosition.transform,
+        } : undefined}
+        className="pointer-events-none fixed z-50 w-64 space-y-1 rounded-xl border border-[#E2E2DF] bg-white p-3 text-[12px] text-[#78716C] shadow-claude-float transition-[top,left,transform] duration-[80ms] ease-smooth motion-reduce:transition-none"
+      >
+        {hoveredCell && !openMenuCell && (
+          <>
           <p className="text-[14px] text-[#141413]">
             {hoveredCell.member.userName} · {month}月{hoveredCell.day}日 · {getStatusLabel(hoveredCell.status)}
           </p>
@@ -507,8 +511,9 @@ export function FulfillmentMatrixRoster({
             </p>
           )}
           {hoveredCell.appeal && <p className="text-[#1F1E1D]">补交待审：{hoveredCell.appeal.reason}</p>}
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       {openMenuCell && tooltipPosition && (
         <>

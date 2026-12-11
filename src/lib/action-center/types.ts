@@ -64,6 +64,8 @@ export interface ActionCenterSummary {
   updatedAt: string;
 }
 
+export type RefreshActionCenterSummary = (onApply?: () => void) => Promise<ActionCenterSummary | null>;
+
 export function normalizeInternalActionUrl(value: string | null | undefined) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();

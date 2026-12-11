@@ -1,5 +1,6 @@
 "use client";
 
+import { getMetricSanityWarning } from "./metric-sanity";
 import { useRef, useCallback, forwardRef, useImperativeHandle, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Eye } from "lucide-react";
@@ -304,9 +305,11 @@ export const MetricGroupSection = forwardRef<MetricGroupHandle, MetricGroupProps
               }}
               inputRef={setRef(item.key)}
               onKeyDown={handleKeyDown(item.key)}
+              warning={disabledKeys.includes(item.key) ? undefined
+                : getMetricSanityWarning(item.key, field.value, fields.play_count?.value ?? "") ?? ruleReason ?? undefined}
               hint={disabledKeys.includes(item.key)
                 ? "没绑定作品，这项改不了"
-                : ruleReason ?? (editing && item.key === "avg_play_ratio" ? "留空＝保持原值，不能清空" : undefined)}
+                : editing && item.key === "avg_play_ratio" ? "留空＝保持原值，不能清空" : undefined}
             />
           ))}
         </div>

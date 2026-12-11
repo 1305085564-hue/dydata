@@ -14,6 +14,7 @@ export function AIConfigShell() {
   usePublishPageHeadline("ai-config", buildAiConfigHeadline(bundle?.availability?.businessSummary));
 
   // 功能表「去修 →」交给下方模型列表：滚到那个模型、展开、选中。seq 让同一个模型能被反复点到。
+  const [refreshing, setRefreshing] = useState(false);
   const [focusRequest, setFocusRequest] = useState<ModelFocusRequest | null>(null);
   const handleRepairModel = useCallback((modelId: string) => {
     setFocusRequest((prev) => ({ modelId, seq: (prev?.seq ?? 0) + 1 }));
@@ -60,10 +61,19 @@ export function AIConfigShell() {
             size="icon"
             title="刷新配置"
             aria-label="刷新配置"
-            onClick={() => void loadData()}
+            disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={async () => {
+              setRefreshing(true);
+              try {
+                await loadData(true, true);
+              } finally {
+                setRefreshing(false);
+              }
+            }}
             className="size-7 text-[#78716C] hover:text-[#141413]"
           >
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
           </Button>
         </div>
 

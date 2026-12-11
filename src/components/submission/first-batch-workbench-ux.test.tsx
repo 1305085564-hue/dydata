@@ -254,7 +254,11 @@ test("清单 02：日常填报识别出合法发布时间时默认纯文字静�
 test("清单 01：日常交作业仅传第 1 张截图时保持 136px 大粘贴框不塌缩，点「只有一张图，直接展开手填」或第 2 张进入后转双卡并展开", async () => {
   const env = setupDomTestEnv();
 
-  function WorkspaceHarness({ editing = false, screenshotsRequired = true }: { editing?: boolean; screenshotsRequired?: boolean }) {
+  function WorkspaceHarness({ editing = false, screenshotsRequired = true, retentionArrived = false }: {
+    editing?: boolean;
+    screenshotsRequired?: boolean;
+    retentionArrived?: boolean;
+  }) {
     const slots = createEditableSlots();
     slots.screenshot_1 = {
       ...slots.screenshot_1,
@@ -263,6 +267,15 @@ test("清单 01：日常交作业仅传第 1 张截图时保持 136px 大粘贴�
       assetUrl: "https://example.com/1.png",
       previewUrl: "https://example.com/1.png",
     };
+    if (retentionArrived) {
+      slots.screenshot_2 = {
+        ...slots.screenshot_2,
+        status: "confirmed",
+        confirmed: true,
+        assetUrl: "https://example.com/2.png",
+        previewUrl: "https://example.com/2.png",
+      };
+    }
     const fields = buildAllSettledFields();
     const meta = createInitialMeta("2026-12-11", "u1", "2026-12-11", null);
     const divRef = useRef<HTMLDivElement | null>(null);
@@ -342,6 +355,14 @@ test("清单 01：日常交作业仅传第 1 张截图时保持 136px 大粘贴�
     assert.ok(dailyMount.container.querySelector('[data-slot="workspace-details-panel"]'));
   } finally {
     await dailyMount.unmount();
+  }
+
+  const twoImageMount = await env.mount(<WorkspaceHarness retentionArrived />);
+  try {
+    assert.equal(twoImageMount.container.querySelector('[data-slot="two-step-paste-box"]'), null);
+    assert.ok(twoImageMount.container.querySelector('[data-slot="workspace-details-panel"]'));
+  } finally {
+    await twoImageMount.unmount();
   }
 
   // 历史编辑态与异常免图态保持直接展开不变

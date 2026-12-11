@@ -221,10 +221,11 @@ export function VideoSubmitFormV2({
   const focusIssueTarget = useCallback((
     anchor: IssueAnchor,
     invalidKey: ReturnType<typeof summarizeSubmissionIssues>["firstInvalidFieldKey"],
-    missingRequiredSlotsCount = 0,
   ) => {
+    const issue = issueSummaryRef.current;
     focusSubmissionIssueTarget({
-      anchor, invalidKey, missingRequiredSlotsCount,
+      anchor, invalidKey,
+      slotRole: issue.missingRequiredSlots[0] ?? issue.failedRequiredSlots[0] ?? issue.processingRequiredSlots[0],
       focusWithHighlight: ui.focusWithHighlight, triggerSlotsPulse: ui.triggerSlotsPulse,
       metricsGroupRef, metaVideoTitleRef, contentTextareaRef, topicTagSectionRef, publishedAtSectionRef, slotsSectionRef,
     });
@@ -319,7 +320,6 @@ export function VideoSubmitFormV2({
       focusIssueTarget(
         issueSummaryRef.current.firstIssueAnchor,
         issueSummaryRef.current.firstInvalidFieldKey,
-        issueSummaryRef.current.missingRequiredSlots.length,
       );
       const gaps = listSubmitGaps(issueSummaryRef.current);
       if (gaps.length > 0) feedbackToast.warning(`还差 ${gaps.length} 项，第一个是 ${gaps[0].label}`);

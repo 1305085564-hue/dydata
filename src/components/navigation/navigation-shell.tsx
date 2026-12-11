@@ -139,7 +139,7 @@ export function NavBarClient({
         summary={summary}
         summaryLoading={loading}
         summaryError={error}
-        onRefreshSummary={() => syncActionCenterSummary({ force: true })}
+        onRefreshSummary={(onApply) => syncActionCenterSummary({ force: true, onApply })}
         onActionCenterChanged={handleActionCenterChanged}
         optimisticDelta={optimisticDelta}
         onOptimisticDeltaChange={setOptimisticDelta}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -49,6 +50,7 @@ export function ModelChannelRow({
   isTesting = false,
 }: ModelChannelRowProps) {
   const [showTechnical, setShowTechnical] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const isEnabled = channel.identity !== "disabled";
   const isInvalid = channel.identity === "invalid";
@@ -65,7 +67,9 @@ export function ModelChannelRow({
   const moveDownTitle = canMoveDown ? "下移顺位" : moveLockReason ?? "没有可交换的可用渠道";
 
   return (
-    <div
+    <motion.div
+      layout={reducedMotion ? false : "position"}
+      transition={{ layout: { duration: 0.15, ease: [0.22, 1, 0.36, 1] } }}
       data-slot="ai-channel-row"
       className={cn(
         "group px-4 py-2 text-[12px] transition-colors md:min-h-10 flex flex-col justify-center",
@@ -238,6 +242,6 @@ export function ModelChannelRow({
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

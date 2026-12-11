@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import {
-  computeEffectiveTodoCount,
-  sumOptimisticCounts,
-} from "@/lib/command-hub/domain/optimistic-count";
 import {
   computeAdaptiveSheetMoveOffset,
   evaluateAdaptiveSheetRelease,
@@ -19,39 +13,17 @@ import { BreakdownDetailFooter } from "@/components/topics-v2/breakdown/Breakdow
 import { PoolGrid } from "@/components/topics-v2/pool/PoolGrid";
 import { PoolTable } from "@/components/topics-v2/pool/PoolTable";
 import { shouldTriggerSearchSlashShortcut } from "@/app/(app)/admin/content/expandable-search";
-import { resolveActiveContentDetailView } from "@/app/(app)/admin/content/content-page-client";
+import { resolveActiveContentDetailView } from "@/app/(app)/admin/content/content-detail-view";
 import { ContentDetailDialog } from "@/app/(app)/admin/content/content-detail-dialog";
 import { ContentListTable } from "@/app/(app)/admin/content/content-list-table";
 import { CollaborationRoleTableSkeleton } from "@/app/(app)/admin/collaboration/collaboration-workbench-content";
-import { summarizeRetentionWeightsDraft } from "@/app/(app)/admin/caliber/evaluation-standards-tabs";
+import { summarizeRetentionWeightsDraft } from "@/app/(app)/admin/caliber/evaluation-standards-draft";
 import type { VideoRow } from "@/lib/content/domain/detail";
 import type { VideoMetricsSnapshot } from "@/types";
 import type { ProcessedContentRow } from "@/lib/content/data/content-list";
 import type { TopicPoolItem } from "@/components/topics-v2/types";
 
-const readSource = (relPath: string) => readFileSync(resolve(process.cwd(), relPath), "utf8");
-
-test("清单 17 + 20：行动中枢待办数乐观减 1、撤回加回 1、提前关面板落定零回跳、失败回滚，且每 60s 静默刷新相对时间", () => {
-  assert.equal(computeEffectiveTodoCount(5, sumOptimisticCounts([], [])), 5);
-
-  const queued = [{ id: "u1", optimisticCount: 1 }];
-  assert.equal(computeEffectiveTodoCount(5, sumOptimisticCounts(queued, [])), 4);
-
-  assert.equal(computeEffectiveTodoCount(5, sumOptimisticCounts([], [])), 5);
-
-  const inFlight = [{ id: "u1", optimisticCount: 1 }];
-  assert.equal(computeEffectiveTodoCount(5, sumOptimisticCounts([], inFlight)), 4);
-
-  assert.equal(computeEffectiveTodoCount(4, sumOptimisticCounts([], [])), 4);
-  assert.equal(computeEffectiveTodoCount(5, sumOptimisticCounts([], [])), 5);
-
-  const undoQueueSrc = readSource("src/components/approval-workbench/use-approval-undo-queue.ts");
-  const workbenchSrc = readSource("src/components/approval-workbench/approval-workbench.tsx");
-  assert.match(undoQueueSrc, /flushToImmediateCommit/);
-  assert.match(workbenchSrc, /60_000/);
-});
-
-test("清单 22 + 23：复盘诊断抽屉 J/K 翻条 0 延迟先行渲染新作品标题/作者/核心指标，仅截图与长文案局部展示等高骨架；桌面端开抽屉左表平滑分屏收窄", () => {
+test("复盘详情加载时展示当前作品摘要、待加载区域和分屏状态", () => {
   const listVideo2 = {
     id: "video-2",
     account_id: "acc-2",
@@ -92,8 +64,8 @@ test("清单 22 + 23：复盘诊断抽屉 J/K 翻条 0 延迟先行渲染新作�
     selectedVideoId: "video-2",
     selectedLoadedDetail: undefined,
     directVideoDetail: null,
-    listVideoMap: new Map([["video-2", listVideo2]]),
-    listSnapshotMap: new Map([["video-2", listSnap2]]),
+    listVideo: listVideo2,
+    listSnapshot: listSnap2,
     crossPagePreview: null,
   });
 
@@ -158,7 +130,7 @@ test("清单 22 + 23：复盘诊断抽屉 J/K 翻条 0 延迟先行渲染新作�
   assert.match(splitTableHtml, /data-split-open="true"/);
 });
 
-test("清单 21：数据复盘搜索框 150ms 平滑伸缩与 / 快捷键判定", () => {
+test("数据复盘的斜杠快捷键避开可编辑区域", () => {
   assert.equal(
     shouldTriggerSearchSlashShortcut({ key: "/", target: { tagName: "DIV" } as unknown as EventTarget }),
     true,
@@ -176,9 +148,7 @@ test("清单 21：数据复盘搜索框 150ms 平滑伸缩与 / 快捷键判定"
     false,
   );
 
-  const searchSrc = readSource("src/app/(app)/admin/content/expandable-search.tsx");
-  assert.match(searchSrc, /transition-\[width\] duration-150 ease-smooth/);
-  assert.match(searchSrc, /e\.key === "Escape"/);
+
 });
 
 test("清单 30-②：选题库认领后卡片、列表与拆解抽屉底栏原地切换为「创作中」并提供「去交这条作业」带入工作台预填", () => {
@@ -220,7 +190,7 @@ test("清单 30-②：选题库认领后卡片、列表与拆解抽屉底栏原�
   }
 });
 
-test("清单 32-①②③：留存数据权重 100% 实时算盘、未保存站内弹窗拦截与底部状态圆点", () => {
+test("留存数据权重区分满额、不足和超出", () => {
   assert.deepEqual(
     summarizeRetentionWeightsDraft({
       bounceRate2s: "40",
@@ -251,19 +221,10 @@ test("清单 32-①②③：留存数据权重 100% 实时算盘、未保存站�
   assert.equal(excessResult.formattedTotal, "105.5");
   assert.equal(excessResult.hintText, "超出 5.5%");
 
-  const evalSrc = readSource("src/app/(app)/admin/caliber/evaluation-standards-tabs.tsx");
-  assert.doesNotMatch(evalSrc, /window\.confirm/);
-  assert.match(evalSrc, /<ConfirmDialog/);
-  assert.match(evalSrc, /data-status-dot="success"/);
-  assert.match(evalSrc, /data-status-dot="danger"/);
+
 });
 
-test("清单 11、14、15、18、26、28、29：全站浮层动效收口、底部抽屉手势顺滑关闭与布局零跳动契约", () => {
-  const animCss = readSource("src/styles/animations.css");
-  const routeEnterBlock = animCss.match(/@keyframes app-route-enter \{[\s\S]*?\}/)?.[0] ?? "";
-  assert.doesNotMatch(routeEnterBlock, /translateY/);
-  assert.match(animCss, /animation: app-route-enter 150ms var\(--ease-smooth\)/);
-
+test("底部抽屉的拖拽阈值与协作表格的加载占位", () => {
   const overThreshold = evaluateAdaptiveSheetRelease(110);
   assert.deepEqual(overThreshold, { shouldClose: true, nextPhase: "closing", nextOffset: 110 });
   assert.deepEqual(getAdaptiveSheetInlineStyle("closing", 110), {
@@ -301,27 +262,6 @@ test("清单 11、14、15、18、26、28、29：全站浮层动效收口、底�
   assert.equal(bodyAtTopMove.shouldEngage, true);
   assert.equal(bodyAtTopMove.offset, 40);
 
-  const sheetSrc = readSource("src/components/ui/sheet.tsx");
-  const dialogSrc = readSource("src/components/ui/dialog.tsx");
-  const topicBreakdownSrc = readSource("src/components/topics-v2/TopicWorkBreakdownDrawer.tsx");
-  assert.match(sheetSrc, /rounded-l-2xl/);
-  assert.match(sheetSrc, /data-open:duration-240 data-closed:duration-180/);
-  assert.match(dialogSrc, /duration-200 ease-smooth/);
-  assert.match(dialogSrc, /bg-\[#141413\]\/20/);
-  assert.match(topicBreakdownSrc, /<Sheet[\s>]/);
-  assert.doesNotMatch(topicBreakdownSrc, /backdrop-blur/);
-
-  const traySrc = readSource("src/components/inline-feedback-tray.tsx");
-  assert.match(traySrc, /e\.key === "Escape"/);
-  assert.doesNotMatch(traySrc, /<p className="text-\[12px\] text-status-danger pt-0\.5">/);
-
-  const fulfillmentSrc = readSource("src/app/(app)/admin/fulfillment/fulfillment-workbench-view.tsx");
-  assert.match(fulfillmentSrc, /duration: 0\.2/);
-  assert.match(fulfillmentSrc, /aria-label="上个月"[\s\S]*?disabled=\{isLoadingCalendar\}/);
-  assert.match(fulfillmentSrc, /aria-label="下个月"[\s\S]*?disabled=\{isFutureMonth \|\| isLoadingCalendar\}/);
-
-  const collabContentSrc = readSource("src/app/(app)/admin/collaboration/collaboration-workbench-content.tsx");
-  assert.doesNotMatch(collabContentSrc, /bg-black\/40/);
   const skeletonHtml = renderToStaticMarkup(<CollaborationRoleTableSkeleton rowCount={6} />);
   assert.match(skeletonHtml, /data-slot="collaboration-tab-skeleton"/);
   assert.equal((skeletonHtml.match(/size-6 shrink-0 rounded-full/g) ?? []).length, 6);

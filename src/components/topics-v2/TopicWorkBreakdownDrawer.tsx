@@ -175,7 +175,7 @@ export function TopicWorkBreakdownDrawer({
         side="right"
         showCloseButton={false}
         aria-labelledby="drawer-title"
-        className="w-full max-w-xl gap-0 overflow-hidden border-l border-[#E2E2DF] bg-[#FCFCFB] p-4 sm:p-6"
+        className="flex min-h-0 w-full max-w-xl max-h-[calc(100dvh-var(--app-top-offset,64px))] flex-col overflow-hidden gap-0 border-l border-[#E2E2DF] bg-[#FCFCFB] p-4 sm:p-6"
       >
         {/* 顶部标题栏 */}
         <div className="shrink-0">

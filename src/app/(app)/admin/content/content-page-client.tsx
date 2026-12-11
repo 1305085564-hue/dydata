@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { buildSnapshotMap } from "@/lib/review-queue";
 import type { VideoMetricsSnapshot } from "@/types";
 import type { VideoRow } from "@/lib/content/domain/detail";
+import { resolveActiveContentDetailView } from "./content-detail-view";
 import { useContentTopicLibrary } from "./content-topic-library";
 import { buildStepContentVideoNavigation, resolveContentVideoPosition } from "./content-video-navigation";
 
@@ -43,62 +44,6 @@ const AuthorWorksDrawer = dynamic(
  */
 function preloadContentDetailDialogModule() {
   return import("./content-detail-dialog");
-}
-
-export function resolveActiveContentDetailView(input: {
-  selectedVideoId: string;
-  selectedLoadedDetail?: AdminContentVideoDetail;
-  directVideoDetail: AdminContentVideoDetail | null;
-  listVideoMap: ReadonlyMap<string, VideoRow>;
-  listSnapshotMap: ReadonlyMap<string, VideoMetricsSnapshot>;
-  crossPagePreview: { video: VideoRow; snapshot: VideoMetricsSnapshot | null } | null;
-}): {
-  selectedDetail: AdminContentVideoDetail | null;
-  previewVideo: VideoRow | null;
-  previewSnapshot: VideoMetricsSnapshot | null;
-  detailLoading: boolean;
-} {
-  const {
-    selectedVideoId,
-    selectedLoadedDetail,
-    directVideoDetail,
-    listVideoMap,
-    listSnapshotMap,
-    crossPagePreview,
-  } = input;
-
-  if (selectedLoadedDetail && selectedLoadedDetail.video.id === selectedVideoId) {
-    return {
-      selectedDetail: selectedLoadedDetail,
-      previewVideo: selectedLoadedDetail.video,
-      previewSnapshot: selectedLoadedDetail.snapshot,
-      detailLoading: false,
-    };
-  }
-
-  if (directVideoDetail?.video.id === selectedVideoId) {
-    return {
-      selectedDetail: directVideoDetail,
-      previewVideo: directVideoDetail.video,
-      previewSnapshot: directVideoDetail.snapshot,
-      detailLoading: false,
-    };
-  }
-
-  const listVideo =
-    listVideoMap.get(selectedVideoId) ??
-    (crossPagePreview?.video.id === selectedVideoId ? crossPagePreview.video : null);
-  const listSnapshot =
-    listSnapshotMap.get(selectedVideoId) ??
-    (crossPagePreview?.video.id === selectedVideoId ? crossPagePreview.snapshot : null) ??
-    null;
-
-  return {
-    selectedDetail: null,
-    previewVideo: listVideo,
-    previewSnapshot: listSnapshot,
-    detailLoading: true,
-  };
 }
 
 // 稳定空数组引用，避免每次渲染都给 memo 化的 ContentList 传新 prop。
@@ -395,10 +340,6 @@ export function ContentPageClient({
     [data.cursors, data.summary.page, loadData, openVideo, perspective, reviewVideos, teamId, videoPosition.pageIndex, view],
   );
 
-  const listVideoMap = useMemo(
-    () => new Map(reviewVideos.map((item) => [item.id, item as unknown as VideoRow])),
-    [reviewVideos],
-  );
   const listSnapshotMap = useMemo(
     () => buildSnapshotMap(data.snapshots),
     [data.snapshots],
@@ -411,8 +352,8 @@ export function ContentPageClient({
       selectedVideoId,
       selectedLoadedDetail,
       directVideoDetail,
-      listVideoMap,
-      listSnapshotMap,
+      listVideo: reviewVideos.find((item) => item.id === selectedVideoId) as VideoRow | undefined,
+      listSnapshot: listSnapshotMap.get(selectedVideoId),
       crossPagePreview,
     });
     const selectedDetail = activeView.selectedDetail;

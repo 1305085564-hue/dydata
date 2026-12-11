@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import type { SubmissionSlotRole } from "@/components/submission/提交状态机";
 import type { MetricGroupHandle } from "@/components/submission/指标分组区";
 import type { ExtendedSubmissionIssueSummary } from "@/components/submission/填报表单状态";
 
@@ -21,7 +22,7 @@ export function scrollToSubmitIssueAnchor(
 export function focusSubmissionIssueTarget(args: {
   anchor: IssueAnchor;
   invalidKey: ExtendedSubmissionIssueSummary["firstInvalidFieldKey"];
-  missingRequiredSlotsCount?: number;
+  slotRole?: SubmissionSlotRole;
   focusWithHighlight: (el: HTMLElement | null) => void;
   triggerSlotsPulse: () => void;
   metricsGroupRef: RefObject<MetricGroupHandle | null>;
@@ -34,7 +35,7 @@ export function focusSubmissionIssueTarget(args: {
   const {
     anchor,
     invalidKey,
-    missingRequiredSlotsCount = 0,
+    slotRole,
     focusWithHighlight,
     triggerSlotsPulse,
     metricsGroupRef,
@@ -69,11 +70,14 @@ export function focusSubmissionIssueTarget(args: {
     return;
   }
 
-  if (anchor === "slots" || missingRequiredSlotsCount > 0) {
+  if (anchor === "slots") {
     triggerSlotsPulse();
-    const slotEl = slotsSectionRef.current?.querySelector<HTMLElement>(
-      '[data-slot="global-paste-trigger"], [role="button"][tabindex="0"], [tabindex="0"], button',
-    ) ?? slotsSectionRef.current;
+    const slots = slotsSectionRef.current;
+    const requiredSlot = slotRole ? slots?.querySelector<HTMLElement>(`[data-submit-slot="${slotRole}"]`) : null;
+    const slotEl = requiredSlot
+      ?? slots?.querySelector<HTMLElement>('[data-slot="global-paste-trigger"]')
+      ?? slots?.querySelector<HTMLElement>('[tabindex="0"], button')
+      ?? slots;
     focusWithHighlight(slotEl);
   } else if (anchor === "meta") {
     focusWithHighlight(metaVideoTitleRef.current ?? contentTextareaRef.current);

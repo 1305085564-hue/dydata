@@ -1,4 +1,4 @@
-import type { ActionCenterSummary } from "@/lib/action-center/types";
+import type { ActionCenterSummary, RefreshActionCenterSummary } from "@/lib/action-center/types";
 import type { ExemptionRequest, GroupedApprovalItem } from "@/lib/exemption-approvals";
 
 export type CommandHubTab = "todos" | "approvals" | "history";
@@ -18,7 +18,7 @@ export interface ApprovalWorkbenchProps {
   summary: ActionCenterSummary | null;
   summaryLoading?: boolean;
   summaryError?: string | null;
-  onRefreshSummary?: () => Promise<ActionCenterSummary | null>;
+  onRefreshSummary?: RefreshActionCenterSummary;
   onActionCenterChanged?: () => void;
   onOptimisticDeltaChange?: (delta: number) => void;
 }

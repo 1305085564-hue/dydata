@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { HelpCircle } from "lucide-react";
 import { RatingRulesDialog } from "@/components/rating-rules/rating-rules-dialog";
 import { CollaborationWorkbenchToolbar, type CollaborationSegment } from "./collaboration-workbench-toolbar";
@@ -29,11 +28,8 @@ import {
 } from "@/lib/collaboration/work-group-navigation";
 import { useCollaborationSort } from "./use-collaboration-sort";
 import { useCollaborationTabData } from "./use-collaboration-tab-data";
-import {
-  CollaborationDiagnosisContext,
-  type CollaborationDiagnosisDetail,
-  type WorkReviewPreviewInfo,
-} from "@/components/admin/collaboration-work-review-link";
+import { CollaborationDiagnosisContext } from "@/components/admin/collaboration-work-review-link";
+import { useCollaborationDiagnosis } from "./use-collaboration-diagnosis";
 import { useCollaborationDetailMode } from "@/lib/table-view-mode";
 
 interface CollaborationWorkbenchProps {
@@ -111,11 +107,8 @@ export function CollaborationWorkbench({
   const workGroupRoster = loadedTeamsData?.workGroupRoster ?? EMPTY_WORK_GROUP_ROSTER;
   const headline = buildCollaborationHeadline({ month, loadFailed: loadFailedState, overview: overviewStats });
 
-  // 视频诊断大抽屉状态：支持就地直出，不发生路由跳转与页面卸载
-  const [diagnosisDetail, setDiagnosisDetail] = useState<CollaborationDiagnosisDetail | null>(null);
-  const [openingReportId, setOpeningReportId] = useState<string | null>(null);
-  const [openingDiagnosisPreview, setOpeningDiagnosisPreview] = useState<WorkReviewPreviewInfo | null>(null);
-  const diagnosisRequestSeqRef = useRef(0);
+  const { diagnosisDetail, openingReportId, openingDiagnosisPreview, openDiagnosisByReportId, closeDiagnosis } =
+    useCollaborationDiagnosis();
 
   // 岗位小队编制本地状态（支持就地静默更新）
   const [currentRawGroups, setCurrentRawGroups] = useState<WorkGroupRow[]>(workGroupRawGroups);
@@ -209,64 +202,6 @@ export function CollaborationWorkbench({
     Boolean(resolvedWorkGroupViews?.ready) &&
     !activeGroupDetail;
 
-  const closeDiagnosis = useCallback(() => {
-    diagnosisRequestSeqRef.current += 1;
-    setOpeningReportId(null);
-    setOpeningDiagnosisPreview(null);
-    setDiagnosisDetail(null);
-  }, []);
-
-  const openDiagnosisByReportId = useCallback(async (reportId: string, preview?: WorkReviewPreviewInfo) => {
-    if (openingReportId === reportId) return;
-    const reqSeq = ++diagnosisRequestSeqRef.current;
-    setDiagnosisDetail(null);
-    setOpeningReportId(reportId);
-    setOpeningDiagnosisPreview(preview ?? { title: "正在载入作品诊断…" });
-    try {
-      const response = await fetch(
-        `/api/admin/collaboration/work-video?reportId=${encodeURIComponent(reportId)}`,
-      );
-      if (reqSeq !== diagnosisRequestSeqRef.current) return;
-      const payload = (await response.json().catch(() => ({}))) as {
-        videoId?: string;
-        video?: CollaborationDiagnosisDetail["video"] | null;
-        snapshot?: CollaborationDiagnosisDetail["snapshot"] | null;
-        reviewReadiness?: CollaborationDiagnosisDetail["reviewReadiness"] | null;
-        topicKind?: CollaborationDiagnosisDetail["topicKind"];
-        contentQuality?: CollaborationDiagnosisDetail["contentQuality"];
-        error?: string;
-      };
-      if (reqSeq !== diagnosisRequestSeqRef.current) return;
-      if (!response.ok || !payload.videoId) {
-        setOpeningDiagnosisPreview(null);
-        toast.error(payload.error || "没能打开视频诊断");
-        return;
-      }
-      if (payload.video) {
-        setDiagnosisDetail({
-          video: payload.video,
-          snapshot: payload.snapshot ?? null,
-          reviewReadiness: payload.reviewReadiness ?? null,
-          topicKind: payload.topicKind ?? null,
-          contentQuality: payload.contentQuality ?? null,
-        });
-      } else {
-        setOpeningDiagnosisPreview(null);
-        toast.error("没拿到这件作品的详细诊断数据");
-      }
-    } catch {
-      if (reqSeq === diagnosisRequestSeqRef.current) {
-        setOpeningDiagnosisPreview(null);
-        toast.error("刚才没能打开视频诊断，重试一下");
-      }
-    } finally {
-      if (reqSeq === diagnosisRequestSeqRef.current) {
-        setOpeningReportId(null);
-        setOpeningDiagnosisPreview(null);
-      }
-    }
-  }, [openingReportId]);
-
   const handleSelectPerson = useCallback((id: string | null) => {
     setSelectedPersonId(id);
     const search = buildCollaborationSearchParams({
@@ -321,8 +256,8 @@ export function CollaborationWorkbench({
   const handleDiagnosisLifecycleChanged = useCallback(() => {
     // 诊断抽屉内发生生命周期变动（如删稿/恢复）：通知档案卡静默重新拉取最新数据，避免脏读
     setPersonCardRefreshKey((prev) => prev + 1);
-    setDiagnosisDetail(null);
-  }, []);
+    closeDiagnosis();
+  }, [closeDiagnosis]);
 
   const handleTabChange = (nextTab: TabKey) => {
     setTab(nextTab);
@@ -424,7 +359,7 @@ export function CollaborationWorkbench({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 月份快捷键在状态变更时更新闭包
-  }, [year, month, view, tab, selectedGroupId, manageDrawerOpen, selectedPersonId, diagnosisDetail]);
+  }, [year, month, view, tab, selectedGroupId, manageDrawerOpen, selectedPersonId, diagnosisDetail, openingReportId]);
 
   return (
     <CollaborationDiagnosisContext.Provider

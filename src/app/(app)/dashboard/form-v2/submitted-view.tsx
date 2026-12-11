@@ -179,73 +179,80 @@ export function SubmittedView({
       </div>
 
       {qualityCheck.data ? (
-        <div className="rounded-xl border border-[#E2E2DF] bg-white p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <Badge
-              variant={
-                qualityCheck.data.overallStatus === "pass"
-                  ? "success"
-                  : qualityCheck.data.overallStatus === "warning"
-                    ? "warning"
-                    : "danger"
-              }
-            >
-              {qualityCheck.data.overallStatus === "pass"
-                ? "通过"
-                : qualityCheck.data.overallStatus === "warning"
-                  ? "警告"
-                  : "未通过"}
-            </Badge>
-            <span className="text-[12px] text-[#78716C]">
-              检查于{" "}
-              {new Date(qualityCheck.data.checkedAt).toLocaleTimeString(
-                "zh-CN",
-                { hour: "2-digit", minute: "2-digit" },
-              )}
-            </span>
-          </div>
-          <div className="space-y-3">
-            {qualityCheck.data.issues.map((issue, index) => (
-              <div
-                key={index}
-                className="flex items-start justify-between gap-3"
+        <motion.div
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="overflow-hidden"
+        >
+          <div className="rounded-xl border border-[#E2E2DF] bg-white p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <Badge
+                variant={
+                  qualityCheck.data.overallStatus === "pass"
+                    ? "success"
+                    : qualityCheck.data.overallStatus === "warning"
+                      ? "warning"
+                      : "danger"
+                }
               >
-                <div className="flex min-w-0 flex-1 items-start gap-2">
-                  {issue.severity === "critical" ? (
-                    <XCircle className="mt-0.5 size-4 shrink-0 text-status-danger" />
-                  ) : issue.severity === "warning" ? (
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning" />
-                  ) : (
-                    <CheckCircle className="mt-0.5 size-4 shrink-0 text-status-success" />
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-normal text-[#1F1E1D]">
-                      {issue.title}
-                    </p>
-                    <p className="text-[12px] text-[#78716C]">
-                      {issue.detail}
-                    </p>
+                {qualityCheck.data.overallStatus === "pass"
+                  ? "通过"
+                  : qualityCheck.data.overallStatus === "warning"
+                    ? "警告"
+                    : "未通过"}
+              </Badge>
+              <span className="text-[12px] text-[#78716C]">
+                检查于{" "}
+                {new Date(qualityCheck.data.checkedAt).toLocaleTimeString(
+                  "zh-CN",
+                  { hour: "2-digit", minute: "2-digit" },
+                )}
+              </span>
+            </div>
+            <div className="space-y-3">
+              {qualityCheck.data.issues.map((issue, index) => (
+                <div
+                  key={index}
+                  className="flex items-start justify-between gap-3"
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                    {issue.severity === "critical" ? (
+                      <XCircle className="mt-0.5 size-4 shrink-0 text-status-danger" />
+                    ) : issue.severity === "warning" ? (
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning" />
+                    ) : (
+                      <CheckCircle className="mt-0.5 size-4 shrink-0 text-status-success" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-normal text-[#1F1E1D]">
+                        {issue.title}
+                      </p>
+                      <p className="text-[12px] text-[#78716C]">
+                        {issue.detail}
+                      </p>
+                    </div>
                   </div>
+                  {issue.suggestedFix ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={issue.suggestedFix === "manual_review"}
+                      onClick={() => handleFixIssue(issue)}
+                      className="h-8 shrink-0 rounded-xl border-[#E2E2DF] px-3 text-[12px] text-[#1F1E1D] hover:bg-[#EBEBE9]"
+                    >
+                      {issue.suggestedFix === "edit_field"
+                        ? "修改"
+                        : issue.suggestedFix === "reupload_screenshot"
+                          ? "重传"
+                          : "需复核"}
+                    </Button>
+                  ) : null}
                 </div>
-                {issue.suggestedFix ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={issue.suggestedFix === "manual_review"}
-                    onClick={() => handleFixIssue(issue)}
-                    className="h-8 shrink-0 rounded-xl border-[#E2E2DF] px-3 text-[12px] text-[#1F1E1D] hover:bg-[#EBEBE9]"
-                  >
-                    {issue.suggestedFix === "edit_field"
-                      ? "修改"
-                      : issue.suggestedFix === "reupload_screenshot"
-                        ? "重传"
-                        : "需复核"}
-                  </Button>
-                ) : null}
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        </motion.div>
       ) : null}
 
       <div className="flex flex-col items-center justify-center gap-1 pt-2 pb-4 select-none">

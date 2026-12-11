@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ActionCenterSummary } from "@/lib/action-center/types";
+import type { ActionCenterSummary, RefreshActionCenterSummary } from "@/lib/action-center/types";
 import { UserWorkspacePopover } from "@/components/user-workspace-popover";
 import { DesktopNavMenu } from "@/components/navigation/desktop-nav-menu";
 import { ActionCenterControls } from "@/components/navigation/action-center-controls";
@@ -30,7 +30,7 @@ interface NavigationHeaderProps {
   summary: ActionCenterSummary | null;
   summaryLoading: boolean;
   summaryError: string | null;
-  onRefreshSummary: () => Promise<ActionCenterSummary | null>;
+  onRefreshSummary: RefreshActionCenterSummary;
   onActionCenterChanged: () => void;
   optimisticDelta?: number;
   onOptimisticDeltaChange?: (delta: number) => void;

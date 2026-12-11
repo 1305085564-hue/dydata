@@ -7,9 +7,9 @@
  */
 
 import { getAdminExemptionCategoryLabel } from "@/lib/exemption-category";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { ActionCenterSummary, ActionItem } from "@/lib/action-center/types";
+import type { ActionCenterSummary, ActionItem, RefreshActionCenterSummary } from "@/lib/action-center/types";
 import {
   groupPendingApprovals,
   resolveApprovalRequestId,
@@ -65,7 +65,7 @@ export function useApprovalReview({
   isAdmin: boolean;
   view: "queue" | "history";
   summary: ActionCenterSummary | null;
-  onRefreshSummary?: () => Promise<ActionCenterSummary | null>;
+  onRefreshSummary?: RefreshActionCenterSummary;
   onActionCenterChanged?: () => void;
 }) {
   const [pending, setPending] = useState<ExemptionRequest[]>([]);
@@ -77,14 +77,32 @@ export function useApprovalReview({
   const [reopeningId, setReopeningId] = useState<string | null>(null);
   const [completedTodoIds, setCompletedTodoIds] = useState<string[]>([]);
   const [todoProcessingId, setTodoProcessingId] = useState<string | null>(null);
-  const [inFlightCommits, setInFlightCommits] = useState<OptimisticCountCarrier[]>([]);
+  const [inFlightCommits, setInFlightCommits] = useState<Array<OptimisticCountCarrier & { heldAtSummary?: string }>>([]);
+  const commitChain = useRef(Promise.resolve());
+  const summaryVersion = summary?.updatedAt ?? "";
+  const latestSummaryVersion = useRef(summaryVersion);
+  useEffect(() => {
+    latestSummaryVersion.current = summaryVersion;
+  }, [summaryVersion]);
 
-  const settleSummaryAfterCommit = useCallback(async () => {
-    if (onRefreshSummary) {
-      await onRefreshSummary();
-    } else {
-      onActionCenterChanged?.();
+  const settleSummaryAfterCommit = useCallback(async (id: string, savedCount: number | null) => {
+    const remove = () => setInFlightCommits((current) => current.filter((entry) => entry.id !== id));
+    if (savedCount === null) {
+      remove();
+      return;
     }
+    setInFlightCommits((current) => current.map((entry) =>
+      entry.id === id ? { ...entry, optimisticCount: savedCount } : entry,
+    ));
+    const version = latestSummaryVersion.current;
+    const refreshed = await onRefreshSummary?.(() => {
+      setInFlightCommits((current) => current.filter((entry) => entry.id !== id && entry.heldAtSummary === undefined));
+    });
+    if (refreshed) return;
+    setInFlightCommits((current) => current.map((entry) =>
+      entry.id === id ? { ...entry, heldAtSummary: version } : entry,
+    ));
+    if (!onRefreshSummary) onActionCenterChanged?.();
   }, [onActionCenterChanged, onRefreshSummary]);
 
   // ---------- 拉数据 ----------
@@ -162,26 +180,18 @@ export function useApprovalReview({
   // ---------- 真正提交（撤回窗口结束后） ----------
 
   const commitExemption = useCallback(async (entry: UndoEntry) => {
-    if (entry.optimisticCount > 0) {
-      setInFlightCommits((prev) => [...prev, { id: entry.id, optimisticCount: entry.optimisticCount }]);
+    const results = await Promise.all(
+      entry.requestIds.map((requestId) =>
+        reviewExemptionRequest(requestId, entry.action, entry.feedback, entry.dates),
+      ),
+    );
+    const successIds = results.filter((result) => result.ok).map((result) => result.requestId);
+    const failed = results.filter((result) => !result.ok);
+    if (successIds.length > 0) {
+      dispatchFulfillmentDataChanged({ source: "command-hub", requestIds: successIds });
     }
-    try {
-      const results = await Promise.all(
-        entry.requestIds.map((requestId) =>
-          reviewExemptionRequest(requestId, entry.action, entry.feedback, entry.dates),
-        ),
-      );
-      const successIds = results.filter((r) => r.ok).map((r) => r.requestId);
-      const failed = results.filter((r) => !r.ok);
-
-      if (successIds.length > 0) {
-        dispatchFulfillmentDataChanged({ source: "command-hub", requestIds: successIds });
-        await settleSummaryAfterCommit();
-      }
-      if (failed.length === 0) return;
-
-      // 失败的申请放回待批列表，不能让管理员以为已经批完
-      const failedIds = new Set(failed.map((r) => r.requestId));
+    if (failed.length > 0) {
+      const failedIds = new Set(failed.map((result) => result.requestId));
       const toRestore = entry.originalItems.filter((item) => {
         const reqId = resolveApprovalRequestId(item);
         return reqId ? failedIds.has(reqId) : false;
@@ -196,26 +206,20 @@ export function useApprovalReview({
           ? `「${entry.title}」网络异常，请重新操作`
           : `「${entry.title}」${first.message || "审批失败"}，请刷新后重试`,
       });
-    } finally {
-      if (entry.optimisticCount > 0) {
-        setInFlightCommits((prev) => prev.filter((item) => item.id !== entry.id));
-      }
     }
-  }, [settleSummaryAfterCommit]);
+    return successIds.length > 0 ? Math.min(entry.optimisticCount, successIds.length) : null;
+  }, []);
 
   const commitAppeal = useCallback(async (entry: UndoEntry) => {
     const appealId = entry.requestIds[0];
     const original = entry.originalItems[0];
-    if (entry.optimisticCount > 0) {
-      setInFlightCommits((prev) => [...prev, { id: entry.id, optimisticCount: entry.optimisticCount }]);
-    }
     try {
       const result = await reviewFulfillmentAppeal(appealId, entry.action, entry.feedback);
       if (!result.ok) {
         setPending((current) => [original, ...current]);
         releaseSuppressedTodos(entry.suppressedTodoIds);
         toast.error("审批没能保存，已放回待批", { description: result.error || "网络异常，请刷新后重试" });
-        return;
+        return null;
       }
       if (isPostSubmitAppeal(original)) {
         toast.success(entry.action === "approved" ? "已确认正常" : "已标为无效（不计优结算）");
@@ -224,23 +228,26 @@ export function useApprovalReview({
         else if (result.autoResumeStatus === "failed") toast.success("已批准，数据未写入，等成员补传");
       }
       dispatchFulfillmentDataChanged({ source: "command-hub", requestIds: [appealId] });
-      await settleSummaryAfterCommit();
+      return entry.optimisticCount;
     } catch {
       setPending((current) => [original, ...current]);
       releaseSuppressedTodos(entry.suppressedTodoIds);
       toast.error("审批没能保存，已放回待批", { description: "网络连接异常，请重试" });
-    } finally {
-      if (entry.optimisticCount > 0) {
-        setInFlightCommits((prev) => prev.filter((item) => item.id !== entry.id));
-      }
+      return null;
     }
-  }, [releaseSuppressedTodos, settleSummaryAfterCommit]);
+  }, [releaseSuppressedTodos]);
 
-  // ---------- 撤回缓冲 ----------
-
-  const handleUndoExpire = useCallback((queued: UndoEntry) => {
-    void (queued.source === "fulfillment_appeal" ? commitAppeal(queued) : commitExemption(queued));
-  }, [commitAppeal, commitExemption]);
+  // 面板关闭时将撤回条转入在途，提交与对应摘要串行落定，避免两次刷新重复抵扣。
+  const handleUndoExpire = useCallback((entry: UndoEntry) => {
+    if (entry.optimisticCount > 0) {
+      setInFlightCommits((prev) => [...prev, { id: entry.id, optimisticCount: entry.optimisticCount }]);
+    }
+    const commit = async () => {
+      const savedCount = await (entry.source === "fulfillment_appeal" ? commitAppeal(entry) : commitExemption(entry));
+      await settleSummaryAfterCommit(entry.id, savedCount);
+    };
+    commitChain.current = commitChain.current.then(commit, commit);
+  }, [commitAppeal, commitExemption, settleSummaryAfterCommit]);
 
   const {
     undoList,
@@ -252,8 +259,10 @@ export function useApprovalReview({
   } = useApprovalUndoQueue({ open, onExpire: handleUndoExpire });
 
   const optimisticPendingDelta = useMemo(
-    () => sumOptimisticCounts(queuedEntries, inFlightCommits),
-    [inFlightCommits, queuedEntries],
+    () => sumOptimisticCounts(queuedEntries, inFlightCommits.filter((entry) =>
+      entry.heldAtSummary === undefined || entry.heldAtSummary === summaryVersion,
+    )),
+    [inFlightCommits, queuedEntries, summaryVersion],
   );
 
   const undo = useCallback((undoId: string) => {

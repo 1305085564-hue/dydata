@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
-import type { ActionCenterSummary } from "@/lib/action-center/types";
+import type { ActionCenterSummary, RefreshActionCenterSummary } from "@/lib/action-center/types";
 import { computeEffectiveTodoCount } from "@/lib/command-hub/domain/optimistic-count";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +24,7 @@ interface ActionCenterControlsProps {
   summary: ActionCenterSummary | null;
   summaryLoading: boolean;
   summaryError: string | null;
-  onRefreshSummary: () => Promise<ActionCenterSummary | null>;
+  onRefreshSummary: RefreshActionCenterSummary;
   onActionCenterChanged: () => void;
   optimisticDelta?: number;
   onOptimisticDeltaChange?: (delta: number) => void;

@@ -81,7 +81,6 @@ function recomputeMemberSummary(
 
   return {
     ...member,
-    consecutiveMissing: 0,
     publishedDays,
     leaveDays,
     waivedDays,
@@ -128,7 +127,7 @@ export function updateMemberDayOptimistically(
       markedAt: originalRecord?.markedAt ?? "",
       markedByName,
       publishedCount: originalRecord?.publishedCount || 0,
-      consecutiveMissing: 0,
+      consecutiveMissing: originalRecord?.consecutiveMissing ?? 0,
     };
     const nextDays = { ...m.days, [date]: newRecord };
     return recomputeMemberSummary(m, nextDays);

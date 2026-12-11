@@ -111,6 +111,7 @@ test("清单 25-②：月历点格改判与撤掉人工标记均当场乐观秒�
     return 1;
   });
 
+  let calendarRefreshes = 0;
   let latestCalendar!: FulfillmentCalendarData;
   let capturedActions!: ReturnType<typeof useFulfillmentWorkbenchActions>;
 
@@ -147,43 +148,59 @@ test("清单 25-②：月历点格改判与撤掉人工标记均当场乐观秒�
         calendarData,
         setCalendarData,
         fetchAppeals: async () => {},
-        refreshVisibleCalendar: async () => {},
+        refreshVisibleCalendar: async () => { calendarRefreshes += 1; },
       } as unknown as FulfillmentWorkbenchState,
     });
     return null;
   }
 
-  let resolveMark!: (res: Response) => void;
+  const resolveMark = new Map<string, (res: Response) => void>();
   let markFetchCalls = 0;
-  t.mock.method(globalThis, "fetch", async (url: string) => {
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (url === "/api/admin/fulfillment/mark") {
       markFetchCalls += 1;
+      const { recordDate } = JSON.parse(init.body as string);
       return new Promise<Response>((resolve) => {
-        resolveMark = resolve;
+        resolveMark.set(recordDate, resolve);
       });
     }
     return Response.json({ ok: true });
   });
 
-  const mounted = await env.mount(<Probe initialMember={buildSampleMember("unconfirmed", 0)} />);
+  const mounted = await env.mount(<Probe initialMember={{ ...buildSampleMember("unconfirmed", 0), consecutiveMissing: 3 }} />);
   try {
     let firstTask!: Promise<void>;
     let duplicateTask!: Promise<void>;
+    let differentTask!: Promise<void>;
     await act(async () => {
       firstTask = capturedActions.handleQuickMarkCell("u-1", "2026-11-20", "leave");
       duplicateTask = capturedActions.handleQuickMarkCell("u-1", "2026-11-20", "leave");
+      differentTask = capturedActions.handleQuickMarkCell("u-1", "2026-11-20", "absent");
     });
 
     assert.equal(latestCalendar.members[0].days["2026-11-20"].status, "leave", "点击菜单后应立即乐观变为目标状态");
-    assert.equal(markFetchCalls, 1, "同一格子连点相同动作应被拦截，不重复发请求");
+    assert.equal(markFetchCalls, 1, "同格的相同或不同动作都不重复发请求");
+
+    let otherDateTask!: Promise<void>;
+    await act(async () => {
+      otherDateTask = capturedActions.handleQuickMarkCell("u-1", "2026-11-21", "absent");
+    });
+    await act(async () => {
+      resolveMark.get("2026-11-21")!(Response.json({ ok: true }));
+      await otherDateTask;
+    });
+    assert.equal(calendarRefreshes, 0, "其他日期仍在保存时不能先用全量刷新盖掉乐观状态");
 
     await act(async () => {
-      resolveMark(Response.json({ error: "考勤账期已锁定，不能改判" }, { status: 409 }));
+      resolveMark.get("2026-11-20")!(Response.json({ error: "考勤账期已锁定，不能改判" }, { status: 409 }));
       await firstTask;
       await duplicateTask;
+      await differentTask;
     });
 
     assert.equal(latestCalendar.members[0].days["2026-11-20"].status, "unconfirmed", "接口失败后应自动回退为原状态");
+    assert.equal(latestCalendar.members[0].consecutiveMissing, 3);
+    assert.equal(calendarRefreshes, 1);
     assert.deepEqual(errorMessages, ["考勤账期已锁定，不能改判"]);
   } finally {
     await mounted.unmount();
