@@ -6,11 +6,20 @@ import { CHART_COLORS } from "@/lib/chart-palette";
 import { cn } from "@/lib/utils";
 import type { CollaborationRoleTab, PersonDetailData } from "@/lib/collaboration/types";
 import { formatBigNumber } from "@/lib/collaboration/types";
-import { WriterQualityChart } from "./writer-quality-chart";
+import dynamic from "next/dynamic";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { ChartWorkPoint } from "@/lib/collaboration/domain/person-metrics";
 import type { CollaborationDiagnosisContextValue } from "@/components/admin/collaboration-work-review-link";
 
-import { PersonalCardGrowthChart } from "./personal-card-growth-chart";
+const WriterQualityChart = dynamic(
+  () => import("./writer-quality-chart").then((mod) => mod.WriterQualityChart),
+  { ssr: false, loading: () => <Skeleton className="h-72 w-full rounded-xl" /> },
+);
+
+const PersonalCardGrowthChart = dynamic(
+  () => import("./personal-card-growth-chart").then((mod) => mod.PersonalCardGrowthChart),
+  { ssr: false, loading: () => <Skeleton className="h-72 w-full rounded-xl" /> },
+);
 
 interface PersonalCardGrowthProps {
   data: PersonDetailData;

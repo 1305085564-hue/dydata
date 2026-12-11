@@ -308,15 +308,24 @@ export function ContentListTable({
         highlightRules={highlightRules}
       />
 
-      {/* 桌面与平板（≥768px）：完整视图超标准轨道宽时居中破栏并保留页面同款水平留白；简洁视图保留标准容器 w-full 与宽松内边距 */}
+      {/* 桌面与平板（≥768px）：完整视图未开抽屉时居中破栏；打开右侧非模态诊断抽屉时左表容器平滑收窄并排，完整露出左表横向滚动条 */}
       {exceedsStandardRail ? (
         <div
           data-wide-breakout="true"
-          className="hidden md:flex justify-center w-[100cqw] mx-[calc(50%-50cqw)] px-4 sm:px-6 box-border"
+          data-split-open={selectedVideoId ? "true" : undefined}
+          className={cn(
+            "hidden md:flex box-border transition-[width,margin,padding] duration-240 ease-smooth",
+            selectedVideoId
+              ? "justify-start w-full mx-0 px-0"
+              : "justify-center w-[100cqw] mx-[calc(50%-50cqw)] px-4 sm:px-6",
+          )}
         >
           <Card
             data-wide-table="true"
-            className="hidden md:block overflow-hidden p-0 gap-0 w-fit min-w-[min(100%,77rem)] max-w-full"
+            className={cn(
+              "hidden md:block overflow-hidden p-0 gap-0",
+              selectedVideoId ? "w-full max-w-full" : "w-fit min-w-[min(100%,77rem)] max-w-full",
+            )}
           >
             <Table className="w-auto text-left border-collapse table-fixed" style={{ width: totalWidth, minWidth: "100%" }}>
               {tableInner}

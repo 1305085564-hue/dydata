@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
+import { buildDashboardTopicHref } from "@/lib/topics/dashboard-context";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ItemHeading } from "@/components/ui/item-heading";
@@ -51,13 +53,14 @@ export function PoolGrid({
                       </span>
                     </span>
 
-                    {/* 在写状态微标记 */}
+                    {/* 在写状态微标记：认领后原地切换为创作中 */}
                     {isWriting && (
                       <Badge
                         variant="neutral"
-                        className="text-[#78716C] before:bg-status-info"
+                        className="shrink-0 gap-1 text-[#1F1E1D]"
                       >
-                        已在写
+                        <span className="size-1.5 rounded-full bg-status-info shrink-0" aria-hidden="true" />
+                        <span>创作中</span>
                       </Badge>
                     )}
                   </div>
@@ -139,8 +142,18 @@ export function PoolGrid({
                     )}
                   </div>
 
-                  {/* 右侧：操作按钮 (浅砂副行动，移动端保证 ≥36px 高度和 44px 触控容错，避免误触) */}
-                  <div className="shrink-0 relative z-10 min-w-fit">
+                  {/* 右侧：认领前「去飞书创作」，认领后原地展示「去交这条作业」+「继续创作」 */}
+                  <div className="shrink-0 relative z-10 min-w-fit flex items-center gap-1">
+                    {isWriting && (
+                      <Link
+                        href={buildDashboardTopicHref(item.id, item.title)}
+                        prefetch={false}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center px-2.5 py-1.5 min-h-[36px] sm:min-h-[28px] sm:h-7 rounded-md border border-[#D97757] text-[#D97757] hover:bg-[#D97757]/5 text-[12px] font-normal transition-colors cursor-pointer"
+                      >
+                        去交这条作业
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {

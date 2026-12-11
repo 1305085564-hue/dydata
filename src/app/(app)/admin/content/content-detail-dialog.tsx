@@ -9,6 +9,7 @@ import { feedbackToast } from "@/components/ui/feedback-toast";
 import { breakoutRating, breakoutTargetsFor } from "@/lib/breakout-rating";
 
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import {
   Sheet,
@@ -60,8 +61,10 @@ export interface ContentDetailDialogProps {
   onSelectAuthor?: (authorId: string, authorName: string) => void;
   /** 列表或协作入口已经计算好的统一内容质量结果。缺失时不显示综合评级。 */
   contentQuality?: WorkContentQuality | null;
-  /** 已切到下一条、详情还在路上：正文仍是上一条，变淡并提示正在载入，免得误以为没切过去。 */
+  /** 跨页翻条但相邻页列表尚未返回时的加载标记 */
   switching?: boolean;
+  /** 新作品标题/作者/核心指标已从列表先行上屏，仅完整长文案与截图仍在异步拉取 */
+  detailLoading?: boolean;
 }
 
 import { useContentVideoStepShortcut } from "./content-video-navigation";
@@ -111,6 +114,7 @@ export function ContentDetailDialog({
   evaluationStandards = DEFAULT_EVALUATION_STANDARDS,
   contentQuality = null,
   switching = false,
+  detailLoading = false,
 }: ContentDetailDialogProps) {
   const {
     isOperating,
@@ -404,8 +408,8 @@ export function ContentDetailDialog({
       {/* 正文：结论 → 四个核心数 → 截图 → 全部指标 → 文案 → 选题库 */}
       <SheetBody
         ref={sheetBodyRef}
-        aria-busy={switching || undefined}
-        className="px-4 pt-3 sm:px-6 space-y-5 overflow-y-auto overscroll-contain transition-opacity duration-150 aria-busy:opacity-50 max-h-[calc(100dvh-65px)] pb-[calc(2.5rem+var(--app-bottom-nav-height,0px)+env(safe-area-inset-bottom,0px))] md:pb-6"
+        aria-busy={switching || detailLoading || undefined}
+        className={`px-4 pt-3 sm:px-6 space-y-5 overflow-y-auto overscroll-contain transition-opacity duration-150 ${switching ? "opacity-50" : ""} max-h-[calc(100dvh-65px)] pb-[calc(2.5rem+var(--app-bottom-nav-height,0px)+env(safe-area-inset-bottom,0px))] md:pb-6`}
       >
         {video ? (
           <>
@@ -434,6 +438,7 @@ export function ContentDetailDialog({
               handleImageLoad={handleImageLoad}
               handleImageError={handleImageError}
               setPreviewIndex={setPreviewIndex}
+              loading={detailLoading}
             />
             <ContentDetailAllMetrics
               snapshot={snapshot}
@@ -446,7 +451,9 @@ export function ContentDetailDialog({
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-[14px] text-[#141413]">
                   文案
-                  <span className="ml-2 text-[12px] text-[#78716C] tabular-nums">{video.content?.length ?? 0} 字</span>
+                  {!(detailLoading && !video.content) && (
+                    <span className="ml-2 text-[12px] text-[#78716C] tabular-nums">{video.content?.length ?? 0} 字</span>
+                  )}
                 </h3>
                 {video.content && (
                   <CopyButton
@@ -459,9 +466,20 @@ export function ContentDetailDialog({
                   />
                 )}
               </div>
-              <div className="max-h-[460px] overflow-y-auto rounded-xl bg-[#FCFCFB] px-4 py-3 text-[13px] leading-[1.6] text-[#1F1E1D] whitespace-pre-wrap break-words">
-                {video.content?.trim() || <span className="text-[#A8A29E]">还没有录入文案</span>}
-              </div>
+              {detailLoading && !video.content ? (
+                <div
+                  data-slot="content-copy-skeleton"
+                  className="space-y-2 rounded-xl bg-[#FCFCFB] px-4 py-3"
+                >
+                  <Skeleton className="h-4 w-11/12 rounded-md" />
+                  <Skeleton className="h-4 w-5/6 rounded-md" />
+                  <Skeleton className="h-4 w-2/3 rounded-md" />
+                </div>
+              ) : (
+                <div className="max-h-[460px] overflow-y-auto rounded-xl bg-[#FCFCFB] px-4 py-3 text-[13px] leading-[1.6] text-[#1F1E1D] whitespace-pre-wrap break-words">
+                  {video.content?.trim() || <span className="text-[#A8A29E]">还没有录入文案</span>}
+                </div>
+              )}
             </section>
 
             {onToggleTopicLibrary && (

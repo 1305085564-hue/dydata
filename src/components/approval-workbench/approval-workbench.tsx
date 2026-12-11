@@ -52,12 +52,30 @@ export function ApprovalWorkbench({
   summaryError = null,
   onRefreshSummary,
   onActionCenterChanged,
+  onOptimisticDeltaChange,
 }: ApprovalWorkbenchProps) {
   const view: "queue" | "history" = activeTab === "history" && isAdmin ? "history" : "queue";
-  const review = useApprovalReview({ open, isAdmin, view, summary, onActionCenterChanged });
-  const { queue, todos } = review;
+  const review = useApprovalReview({ open, isAdmin, view, summary, onRefreshSummary, onActionCenterChanged });
+  const { queue, todos, optimisticPendingDelta } = review;
 
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    onOptimisticDeltaChange?.(optimisticPendingDelta);
+  }, [onOptimisticDeltaChange, optimisticPendingDelta]);
+
+  // 清单 20：行动中枢面板打开期间相对时间每 60 秒自动静默刷新
+  useEffect(() => {
+    if (!open) return;
+    const immediate = window.setTimeout(() => setNow(Date.now()), 0);
+    const interval = window.setInterval(() => {
+      setNow(Date.now());
+    }, 60_000);
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearInterval(interval);
+    };
+  }, [open]);
   const [focusIndex, setFocusIndex] = useState(0);
   const [rejecting, setRejecting] = useState<RejectScope | null>(null);
   const [approveAllSnapshot, setApproveAllSnapshot] = useState<ApprovalQueueItem[] | null>(null);
@@ -93,6 +111,18 @@ export function ApprovalWorkbench({
   const scrollRowIntoView = (index: number) => {
     document.getElementById(`approval-row-${index}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
+
+  const cancelRejectAndRestoreRowFocus = useCallback((rowIndex: number) => {
+    setRejecting(null);
+    setFocusIndex(rowIndex);
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        const rowEl = document.getElementById(`approval-row-${rowIndex}`);
+        const rejectBtn = rowEl?.querySelector<HTMLElement>("[data-reject-trigger=\"true\"]") ?? rowEl;
+        rejectBtn?.focus({ preventScroll: true });
+      });
+    }
+  }, []);
 
   const startReject = useCallback((item: ApprovalQueueItem, dateStr?: string) => {
     setRejecting((current) =>
@@ -242,9 +272,9 @@ export function ApprovalWorkbench({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               onClick={() => onOpenChange(false)}
-              className="fixed inset-0 bg-[#141413]/12 backdrop-blur-[2px]"
+              className="fixed inset-0 bg-[#141413]/20"
             />
             <motion.div
               ref={modalRef}
@@ -341,7 +371,7 @@ export function ApprovalWorkbench({
                                 onApprove={() => approve(item)}
                                 onStartReject={(dateStr) => startReject(item, dateStr)}
                                 onConfirmReject={(reason) => confirmReject(item, reason)}
-                                onCancelReject={() => setRejecting(null)}
+                                onCancelReject={() => cancelRejectAndRestoreRowFocus(index)}
                                 onApproveDay={(daily) => {
                                   if (item.kind === "exemption") review.reviewDay(item.group, daily, "approved");
                                 }}

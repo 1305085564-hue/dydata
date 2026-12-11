@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Clock, Database, Flame, RotateCcw, Trophy, X } from "lucide-react";
 import type { TopicMoreFiltersState } from "./types";
 import { DEFAULT_MORE_FILTERS } from "./types";
@@ -74,15 +75,7 @@ export function TopicMoreFiltersDrawer({
   const [activeCategory, setActiveCategory] =
     useState<FilterCategoryKey>("source");
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && isOpen) onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
 
   const activeField = FILTER_FIELDS[activeCategory];
   const selectedValue = filters[activeField];
@@ -92,21 +85,21 @@ export function TopicMoreFiltersDrawer({
   };
 
   return (
-    <>
-      <div
-        className="fixed inset-0 z-[90] bg-[#141413]/20 backdrop-blur-xs transition-opacity animate-in fade-in duration-150"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
+    <Sheet
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        showCloseButton={false}
         aria-label="更多高级筛选"
-        className="fixed top-[var(--app-top-offset,64px)] bottom-0 right-0 z-[90] flex w-full max-w-lg flex-col overflow-hidden border-l border-[#E2E2DF] bg-[#FCFCFB] shadow-claude-dialog animate-in fade-in slide-in-from-right-16 duration-280"
+        className="z-[90] w-full max-w-lg gap-0 overflow-hidden border-l border-[#E2E2DF] bg-[#FCFCFB] p-0"
+        overlayClassName="z-[90]"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-[#E2E2DF]/60 bg-white px-5 py-3.5">
-          <SectionHeading as="h3">更多筛选</SectionHeading>
+          <SectionHeading as="h3" className="font-serif tracking-tight">更多筛选</SectionHeading>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -230,7 +223,7 @@ export function TopicMoreFiltersDrawer({
             完成筛选
           </button>
         </div>
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   );
 }

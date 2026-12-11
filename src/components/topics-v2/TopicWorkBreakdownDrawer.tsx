@@ -1,12 +1,11 @@
 "use client";
 
-import { createPortal } from "react-dom";
 import { X, Edit2, Trash2, ChevronUp, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { SectionHeading } from "@/components/ui/section-heading";
-import { useTopicWorkBreakdownState } from "@/lib/topics/domain/work-breakdown";
-import { worksCacheKey } from "@/lib/topics/domain/work-breakdown";
+import { useTopicWorkBreakdownState, worksCacheKey } from "@/lib/topics/domain/work-breakdown";
 import { useTopicWorkBreakdownData } from "@/lib/topics/data/work-breakdown";
 import type { SubTopicItem } from "./types";
 import { BreakdownDetailContent } from "./breakdown/BreakdownDetailContent";
@@ -15,6 +14,7 @@ import { BreakdownEditForm } from "./breakdown/BreakdownEditForm";
 import { BreakdownDeleteConfirm } from "./breakdown/BreakdownDeleteConfirm";
 
 export interface TopicWorkBreakdownDrawerProps {
+  open?: boolean;
   subTopicId: string | null;
   /** 卡片已有数据秒级透传，避免抽屉打开时白屏等待接口返回 */
   initialSubTopic?: SubTopicItem | null;
@@ -40,6 +40,7 @@ export interface TopicWorkBreakdownDrawerProps {
 }
 
 export function TopicWorkBreakdownDrawer({
+  open,
   subTopicId,
   initialSubTopic,
   isWritingByCurrentUser = false,
@@ -56,16 +57,19 @@ export function TopicWorkBreakdownDrawer({
   currentTopicIndex,
   totalTopicsCount,
 }: TopicWorkBreakdownDrawerProps) {
+  const isOpen = open ?? Boolean(subTopicId);
+  const activeSubTopicId = isOpen ? subTopicId : null;
+
   const state = useTopicWorkBreakdownState({
     initialSubTopic,
-    subTopicId,
+    subTopicId: activeSubTopicId,
     onClose,
     onNavigateTopic,
     hasPrevTopic,
     hasNextTopic,
   });
   const data = useTopicWorkBreakdownData({
-    subTopicId,
+    subTopicId: activeSubTopicId,
     initialSubTopic,
     onSubTopicUpdated,
     onSubTopicRemoved,
@@ -100,7 +104,6 @@ export function TopicWorkBreakdownDrawer({
     editAudience: state.editAudience,
   });
   const {
-    isMounted,
     isLoading,
     subTopicInfo,
     worksData,
@@ -139,7 +142,6 @@ export function TopicWorkBreakdownDrawer({
   const canReviewContent = canReviewContentProp ?? canManageTopicLibrary;
   const isOwner = Boolean(currentUserId && subTopicInfo?.created_by === currentUserId);
 
-  // 近 7 天热度三值：只使用服务端唯一口径数据，缺失显示未知态，不回退累计认领或全部作品数
   const total7dParticipants =
     typeof claimsData?.recent7dSummary?.participants === "number"
       ? claimsData.recent7dSummary.participants
@@ -153,7 +155,6 @@ export function TopicWorkBreakdownDrawer({
       ? claimsData.recent7dSummary.inProgressCount
       : null;
 
-  // 历史指标严格读取真实字段，不存在则统一显示 null / "—"
   const bestPlay = worksData?.summary?.internalMetrics?.bestPlayCount ?? worksData?.summary?.bestPlayCount ?? null;
   const avgPlay = worksData?.summary?.averagePlayCount ?? null;
   const qualifiedCount = worksData?.summary?.qualifiedWorkCount ?? null;
@@ -161,30 +162,20 @@ export function TopicWorkBreakdownDrawer({
   const activeWorks =
     worksCache[worksCacheKey(worksQuery.sort, worksQuery.page)] ?? null;
   const worksTotalItems = activeWorks?.pagination.totalItems ?? worksData?.pagination.totalItems ?? 0;
+  const displaySubTopicId = subTopicId ?? subTopicInfo?.id ?? "";
 
-  if (
-    !subTopicId ||
-    !isMounted ||
-    typeof window === "undefined" ||
-    !document?.body
-  )
-    return null;
-
-  return createPortal(
-    <>
-      {/* 遮罩 */}
-      <div
-        className="fixed inset-0 bg-[#141413]/20 backdrop-blur-xs z-[70] transition-opacity"
-        onClick={handleClose}
-        aria-hidden="true"
-      />
-
-      {/* 抽屉主体 */}
-      <div
-        role="dialog"
-        aria-modal="true"
+  return (
+    <Sheet
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) handleClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        showCloseButton={false}
         aria-labelledby="drawer-title"
-        className="fixed top-[var(--app-top-offset,64px)] bottom-0 right-0 z-[70] flex min-h-0 max-h-[calc(100dvh-var(--app-top-offset,64px))] w-full max-w-xl flex-col overflow-hidden border-l border-[#E2E2DF] bg-[#FCFCFB]/95 p-4 sm:p-6 shadow-claude-dialog backdrop-blur-xl animate-in fade-in slide-in-from-right-16 duration-280"
+        className="w-full max-w-xl gap-0 overflow-hidden border-l border-[#E2E2DF] bg-[#FCFCFB] p-4 sm:p-6"
       >
         {/* 顶部标题栏 */}
         <div className="shrink-0">
@@ -205,7 +196,7 @@ export function TopicWorkBreakdownDrawer({
               <SectionHeading
                 as="h3"
                 id="drawer-title"
-                className="line-clamp-2 tracking-tight"
+                className="font-serif line-clamp-2 tracking-tight"
               >
                 {drawerMode === "edit"
                   ? "编辑干货选题"
@@ -281,6 +272,7 @@ export function TopicWorkBreakdownDrawer({
               ) : (
                 <button
                   ref={closeBtnRef}
+                  type="button"
                   onClick={handleClose}
                   className="rounded-md p-1.5 text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413] transition-colors cursor-pointer shrink-0 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center"
                   aria-label="关闭抽屉"
@@ -291,7 +283,6 @@ export function TopicWorkBreakdownDrawer({
             </div>
           </div>
         </div>
-
 
         {/* 抽屉滚动内容 (仅详情模式) */}
         {drawerMode === "detail" && (
@@ -319,13 +310,15 @@ export function TopicWorkBreakdownDrawer({
           />
         )}
 
-        <BreakdownDetailFooter
-          subTopicId={subTopicId}
-          subTopicInfo={subTopicInfo}
-          isWritingByCurrentUser={isWritingByCurrentUser}
-          onGoToFeishu={onGoToFeishu}
-          drawerMode={drawerMode}
-        />
+        {displaySubTopicId ? (
+          <BreakdownDetailFooter
+            subTopicId={displaySubTopicId}
+            subTopicInfo={subTopicInfo}
+            isWritingByCurrentUser={isWritingByCurrentUser}
+            onGoToFeishu={onGoToFeishu}
+            drawerMode={drawerMode}
+          />
+        ) : null}
 
         {drawerMode === "edit" ? (
           <BreakdownEditForm
@@ -351,8 +344,7 @@ export function TopicWorkBreakdownDrawer({
             setDrawerMode={setDrawerMode}
           />
         ) : null}
-      </div>
-    </>,
-    document.body,
+      </SheetContent>
+    </Sheet>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -93,9 +94,11 @@ export function FulfillmentWorkbenchView({ state, actions, canManage }: Fulfillm
   const panelOpen = canOpenToday && todayOpen;
 
   const stepMonth = (delta: -1 | 1) => {
+    if (isLoadingCalendar) return;
     void stepCalendarMonth(delta);
   };
   const backToCurrentMonth = () => {
+    if (isLoadingCalendar) return;
     void loadCalendar(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
   };
 
@@ -110,14 +113,20 @@ export function FulfillmentWorkbenchView({ state, actions, canManage }: Fulfillm
             {isLoadingCalendar ? `${calendarTarget.month}月 · 正在加载…` : headline}
           </h1>
           <div className="flex items-center gap-0.5">
-            <button type="button" aria-label="上个月" className={ICON_BUTTON} onClick={() => stepMonth(-1)}>
+            <button
+              type="button"
+              aria-label="上个月"
+              className={ICON_BUTTON}
+              disabled={isLoadingCalendar}
+              onClick={() => stepMonth(-1)}
+            >
               <ChevronLeft className="size-4" />
             </button>
             <button
               type="button"
               aria-label="下个月"
               className={ICON_BUTTON}
-              disabled={isFutureMonth}
+              disabled={isFutureMonth || isLoadingCalendar}
               onClick={() => stepMonth(1)}
             >
               <ChevronRight className="size-4" />
@@ -125,8 +134,9 @@ export function FulfillmentWorkbenchView({ state, actions, canManage }: Fulfillm
             {!isCurrentMonth && (
               <button
                 type="button"
+                disabled={isLoadingCalendar}
                 onClick={backToCurrentMonth}
-                className="ml-1 h-8 rounded-md px-2 text-[14px] text-[#1F1E1D] hover:bg-[#EBEBE9]"
+                className="ml-1 h-8 rounded-md px-2 text-[14px] text-[#1F1E1D] hover:bg-[#EBEBE9] disabled:pointer-events-none disabled:opacity-40"
               >
                 回到本月
               </button>
@@ -158,21 +168,32 @@ export function FulfillmentWorkbenchView({ state, actions, canManage }: Fulfillm
         )}
       </header>
 
-      {panelOpen && (
-        <FulfillmentActionDock
-          members={isCurrentMonth ? exceptionMembers : []}
-          selectedIds={selectedIds}
-          onSelectToggle={handleSelectToggle}
-          onSelectAll={handleSelectAll}
-          onQuickMark={actions.handleQuickMark}
-          onBatchMark={actions.handleBatchMark}
-          onMemberClick={handleQueueMemberClick}
-          appeals={appeals}
-          onHandleAppeal={actions.handleHandleAppeal}
-          pendingLeaves={pendingLeaves}
-          onReviewPendingExemption={actions.handleReviewPendingExemption}
-        />
-      )}
+      <AnimatePresence initial={false}>
+        {panelOpen && (
+          <motion.div
+            key="fulfillment-today-panel-shell"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <FulfillmentActionDock
+              members={isCurrentMonth ? exceptionMembers : []}
+              selectedIds={selectedIds}
+              onSelectToggle={handleSelectToggle}
+              onSelectAll={handleSelectAll}
+              onQuickMark={actions.handleQuickMark}
+              onBatchMark={actions.handleBatchMark}
+              onMemberClick={handleQueueMemberClick}
+              appeals={appeals}
+              onHandleAppeal={actions.handleHandleAppeal}
+              pendingLeaves={pendingLeaves}
+              onReviewPendingExemption={actions.handleReviewPendingExemption}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <FilterBar
         members={calendarData.members}

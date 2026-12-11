@@ -29,19 +29,29 @@ export function useTopicHubActions({
   // 兼容性保留与旧契约映射已废除：V3 不再有 replace-claim / 候选位 / 撞车阻断
   // 开始写作（幂等；等待结果，失败返回 false，不显示成功）
   const handleMarkWriting = async (subTopicId: string): Promise<boolean> => {
-    try {
-      await fetchTopicJson(
-        `/api/topics/sub-topics/${subTopicId}/start-scripting`,
-        { method: "POST" },
-      );
+    const alreadyHad = writingTopicIds.has(subTopicId);
+    if (!alreadyHad) {
       setWritingTopicIds((current) => {
         const next = new Set(current);
         next.add(subTopicId);
         return next;
       });
+    }
+    try {
+      await fetchTopicJson(
+        `/api/topics/sub-topics/${subTopicId}/start-scripting`,
+        { method: "POST" },
+      );
       void refreshAll();
       return true;
     } catch (err) {
+      if (!alreadyHad) {
+        setWritingTopicIds((current) => {
+          const next = new Set(current);
+          next.delete(subTopicId);
+          return next;
+        });
+      }
       if (isTeamMembershipRequiredError(err)) setMembershipRequired(true);
       showToast(getErrorMessage(err, "更新写作状态失败"), "error");
       return false;

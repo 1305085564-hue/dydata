@@ -3,16 +3,14 @@
 @keyframes app-route-enter {
   from {
     opacity: 0;
-    transform: translateY(12px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 .app-route-enter {
-  animation: app-route-enter 260ms var(--ease-smooth);
+  animation: app-route-enter 150ms var(--ease-smooth);
 }
 
 /* 切换标签 / 视图时，新内容 220ms 上浮淡入（规范 §5.2）。只给"切换后的内容容器"用，不给整页。 */

@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 
 import { formatShanghaiDateTimeLocal } from "@/lib/business-time";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DEFAULT_EVALUATION_STANDARDS,
@@ -85,6 +86,80 @@ export function parseEvaluationStandardsDraft(draft: EvaluationStandardsDraft) {
   });
 }
 
+export type RetentionWeightSummary = {
+  total: number;
+  formattedTotal: string;
+  status: "exact" | "short" | "excess" | "invalid";
+  hintText: string | null;
+};
+
+function formatWeightNumber(value: number): string {
+  const normalized = Math.round(value * 10000) / 10000;
+  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(normalized);
+}
+
+export function summarizeRetentionWeightsDraft(
+  weights: Record<RetentionWeightKey, string>,
+): RetentionWeightSummary {
+  let sum = 0;
+  let hasInvalid = false;
+
+  for (const { key } of RETENTION_WEIGHT_FIELDS) {
+    const raw = (weights[key] ?? "").trim();
+    const num = raw === "" ? Number.NaN : Number(raw);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      hasInvalid = true;
+      if (Number.isFinite(num) && num > 0) sum += num;
+    } else {
+      sum += num;
+    }
+  }
+
+  const total = Math.round(sum * 10000) / 10000;
+  const formattedTotal = formatWeightNumber(total);
+  const delta = Math.round((100 - total) * 10000) / 10000;
+
+  if (hasInvalid) {
+    const deltaText =
+      delta > 1e-6
+        ? `还差 ${formatWeightNumber(delta)}%`
+        : delta < -1e-6
+          ? `超出 ${formatWeightNumber(Math.abs(delta))}%`
+          : "请填写 0～100 的数字";
+    return {
+      total,
+      formattedTotal,
+      status: "invalid",
+      hintText: deltaText,
+    };
+  }
+
+  if (Math.abs(delta) <= 1e-6) {
+    return {
+      total: 100,
+      formattedTotal: "100",
+      status: "exact",
+      hintText: null,
+    };
+  }
+
+  if (delta > 0) {
+    return {
+      total,
+      formattedTotal,
+      status: "short",
+      hintText: `还差 ${formatWeightNumber(delta)}%`,
+    };
+  }
+
+  return {
+    total,
+    formattedTotal,
+    status: "excess",
+    hintText: `超出 ${formatWeightNumber(Math.abs(delta))}%`,
+  };
+}
+
 function formatStandard(value: number, unit: string) {
   const formatted = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(value);
   return unit === "%" ? `${formatted}%` : `${formatted} ${unit}`;
@@ -129,7 +204,9 @@ export function EvaluationStandardsTabs({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [pendingLeaveHref, setPendingLeaveHref] = useState<string | null>(null);
   const isDirty = JSON.stringify(draft) !== JSON.stringify(savedDraft);
+  const retentionSummary = summarizeRetentionWeightsDraft(draft.retentionWeights);
 
   useEffect(() => {
     if (!canEdit || !isDirty) return;
@@ -139,16 +216,32 @@ export function EvaluationStandardsTabs({
       event.returnValue = "评价标准尚未保存";
     };
     const handleInternalNavigation = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
       const target = event.target;
       if (!(target instanceof Element)) return;
       const link = target.closest("a[href]");
       if (!link || link.getAttribute("target") === "_blank" || link.hasAttribute("download")) return;
       const href = link.getAttribute("href") ?? "";
       if (!href || href.startsWith("#") || href.startsWith("javascript:")) return;
-      if (!window.confirm("评价标准尚未保存，离开后填写内容会丢失。确定离开吗？")) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+      if (typeof window !== "undefined") {
+        try {
+          const resolved = new URL(href, window.location.href);
+          if (
+            resolved.origin === window.location.origin &&
+            resolved.pathname === window.location.pathname &&
+            resolved.search === window.location.search
+          ) {
+            return;
+          }
+        } catch {
+          // 保留相对路由拦截
+        }
       }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setPendingLeaveHref(href);
     };
 
     window.addEventListener("beforeunload", handlePageExit);
@@ -412,6 +505,28 @@ export function EvaluationStandardsTabs({
                     </TableRow>
                   ))}
                 </TableBody>
+                <TableFooter className="bg-transparent border-t border-[#E2E2DF]">
+                  <TableRow className="hover:bg-transparent border-b-0">
+                    <TableCell className="text-[14px] text-[#141413]">
+                      当前合计
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums" aria-live="polite">
+                      {retentionSummary.status === "exact" ? (
+                        <span className="text-[14px] text-[#141413]">
+                          当前合计：{retentionSummary.formattedTotal}%
+                        </span>
+                      ) : (
+                        <span className="inline-flex flex-wrap items-center justify-end gap-1 text-[14px] text-status-warning-text">
+                          <span className="size-1.5 shrink-0 rounded-full bg-status-warning" aria-hidden="true" />
+                          <span>当前合计：{retentionSummary.formattedTotal}%</span>
+                          {retentionSummary.hintText ? (
+                            <span>（{retentionSummary.hintText}）</span>
+                          ) : null}
+                        </span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                </TableFooter>
               </Table>
             </div>
 
@@ -426,11 +541,46 @@ export function EvaluationStandardsTabs({
                   </Button>
                   {isDirty ? <span className="text-[12px] text-[#78716C]">有未保存的修改</span> : null}
                 </div>
-                {validationError ? <p role="alert" className="text-[14px] text-[#1F1E1D]">{validationError}</p> : null}
-                {saveError ? <p role="alert" className="text-[14px] text-[#1F1E1D]">{saveError}</p> : null}
-                {saveMessage ? <p role="status" className="text-[14px] text-[#1F1E1D]">{saveMessage}</p> : null}
+                {validationError ? (
+                  <p role="alert" className="flex items-center gap-2 text-[14px] text-[#1F1E1D]">
+                    <span data-status-dot="danger" className="size-2 shrink-0 rounded-full bg-status-danger" aria-hidden="true" />
+                    <span>{validationError}</span>
+                  </p>
+                ) : null}
+                {saveError ? (
+                  <p role="alert" className="flex items-center gap-2 text-[14px] text-[#1F1E1D]">
+                    <span data-status-dot="danger" className="size-2 shrink-0 rounded-full bg-status-danger" aria-hidden="true" />
+                    <span>{saveError}</span>
+                  </p>
+                ) : null}
+                {saveMessage ? (
+                  <p role="status" className="flex items-center gap-2 text-[14px] text-[#1F1E1D]">
+                    <span data-status-dot="success" className="size-2 shrink-0 rounded-full bg-status-success" aria-hidden="true" />
+                    <span>{saveMessage}</span>
+                  </p>
+                ) : null}
               </div>
             ) : null}
+            <ConfirmDialog
+              open={Boolean(pendingLeaveHref)}
+              title="评价标准尚未保存"
+              description="离开后当前填写的修改会丢失，确定放弃未保存内容并离开吗？"
+              confirmText="放弃并离开"
+              cancelText="留在当前页"
+              destructive
+              onConfirm={() => {
+                const targetHref = pendingLeaveHref;
+                setPendingLeaveHref(null);
+                if (targetHref) {
+                  router.push(targetHref);
+                }
+              }}
+              onOpenChange={(nextOpen) => {
+                if (!nextOpen) {
+                  setPendingLeaveHref(null);
+                }
+              }}
+            />
           </section>
         )}
       </TabsContent>

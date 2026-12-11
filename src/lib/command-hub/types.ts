@@ -20,6 +20,7 @@ export interface ApprovalWorkbenchProps {
   summaryError?: string | null;
   onRefreshSummary?: () => Promise<ActionCenterSummary | null>;
   onActionCenterChanged?: () => void;
+  onOptimisticDeltaChange?: (delta: number) => void;
 }
 
 export interface ActiveUndoItem {

@@ -1,5 +1,7 @@
+"use client";
+
 import dynamic from "next/dynamic";
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import type {
   BatchImportParsedRow,
   BatchImportSummary,
@@ -9,7 +11,7 @@ import type {
   TopicPoolItem,
 } from "../types";
 
-// Item 8: 按需动态加载重型弹窗与抽屉，避免选题库首屏为尚未使用的弹窗承担体积
+// 按需动态加载重型弹窗与抽屉，避免选题库首屏为尚未使用的弹窗承担体积
 const TopicWorkBreakdownDrawer = dynamic(
   () =>
     import("../TopicWorkBreakdownDrawer").then((mod) => mod.TopicWorkBreakdownDrawer),
@@ -109,19 +111,35 @@ export function TopicHubDrawers({
   refreshAll: () => Promise<void>;
   showToast: (text: string, type?: "success" | "error") => void;
 }) {
+  // 首次打开前不挂载（保持首屏零额外 chunk），一旦打开过保持挂载，让 Sheet/Dialog 完整播放 180ms/200ms 退场动画
+  const [lastInspectTopicId, setLastInspectTopicId] = useState<string | null>(inspectTopicId);
+  const [everOpenedFilters, setEverOpenedFilters] = useState(isMoreFiltersOpen);
+  const [everOpenedCreate, setEverOpenedCreate] = useState(isCreateModalOpen);
+
+  if (inspectTopicId && inspectTopicId !== lastInspectTopicId) {
+    setLastInspectTopicId(inspectTopicId);
+  }
+  if (isMoreFiltersOpen && !everOpenedFilters) {
+    setEverOpenedFilters(true);
+  }
+  if (isCreateModalOpen && !everOpenedCreate) {
+    setEverOpenedCreate(true);
+  }
+
+  const effectiveTopicId = inspectTopicId ?? lastInspectTopicId;
+  const matchedPoolItem = effectiveTopicId
+    ? resolvedPoolItems.find((item) => item.id === effectiveTopicId)
+    : undefined;
+
   return (
     <>
-      {/* 动态懒加载：选题详情抽屉 */}
-      {inspectTopicId && (
+      {effectiveTopicId && (
         <TopicWorkBreakdownDrawer
-          key={inspectTopicId}
-          subTopicId={inspectTopicId}
-          initialSubTopic={
-            (resolvedPoolItems.find((item) => item.id === inspectTopicId) as unknown as SubTopicItem) ?? null
-          }
+          open={Boolean(inspectTopicId)}
+          subTopicId={effectiveTopicId}
+          initialSubTopic={(matchedPoolItem as unknown as SubTopicItem) ?? null}
           isWritingByCurrentUser={Boolean(
-            resolvedPoolItems.find((item) => item.id === inspectTopicId)?.isWritingByMe ||
-              writingTopicIds.has(inspectTopicId),
+            matchedPoolItem?.isWritingByMe || writingTopicIds.has(effectiveTopicId),
           )}
           hasPrevTopic={hasPrevTopic}
           hasNextTopic={hasNextTopic}
@@ -134,7 +152,6 @@ export function TopicHubDrawers({
           totalTopicsCount={poolTotalCount > 0 ? poolTotalCount : poolItemCount}
           onClose={() => {
             setInspectTopicId(null);
-            // 深链打开的抽屉关闭后清理 URL，避免刷新重复弹出
             if (typeof window !== "undefined" && window.location.search.includes("topic_id=")) {
               window.history.replaceState({}, "", "/topics");
             }
@@ -166,8 +183,7 @@ export function TopicHubDrawers({
         />
       )}
 
-      {/* 动态懒加载：“更多”高级筛选抽屉 */}
-      {isMoreFiltersOpen && (
+      {everOpenedFilters && (
         <TopicMoreFiltersDrawer
           isOpen={isMoreFiltersOpen}
           filters={moreFilters}
@@ -180,8 +196,7 @@ export function TopicHubDrawers({
         />
       )}
 
-      {/* 动态懒加载：录入选题与批量导入统一中枢 Modal */}
-      {isCreateModalOpen && (
+      {everOpenedCreate && (
         <TopicCreateModal
           isOpen={isCreateModalOpen}
           topics={topicsOptions}

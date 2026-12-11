@@ -34,12 +34,16 @@ import {
 import {
   CollaborationDiagnosisContext,
   type CollaborationDiagnosisDetail,
+  type WorkReviewPreviewInfo,
 } from "@/components/admin/collaboration-work-review-link";
+import { ChevronLeft } from "lucide-react";
 import { ContentDetailDialog } from "@/app/(app)/admin/content/content-detail-dialog";
 import type { EvaluationStandards } from "@/lib/evaluation-standards";
 
 interface PersonalCardProps {
   userId: string | null;
+  /** 列表已持有的成员姓名，点击第 0ms 先行渲染，避免详情返回前标题栏空白 */
+  initialName?: string | null;
   year: number;
   month: number;
   activeTab?: CollaborationRoleTab;
@@ -51,6 +55,7 @@ interface PersonalCardProps {
   refreshTrigger?: number;
   onPersonNameLoaded?: (name: string) => void;
   diagnosisDetail?: CollaborationDiagnosisDetail | null;
+  openingDiagnosisPreview?: WorkReviewPreviewInfo | null;
   evaluationStandards: EvaluationStandards;
   onCloseDiagnosis?: () => void;
   canManageVideos?: boolean;
@@ -59,6 +64,7 @@ interface PersonalCardProps {
 
 export function PersonalCard({
   userId,
+  initialName = null,
   year,
   month,
   activeTab,
@@ -68,6 +74,7 @@ export function PersonalCard({
   refreshTrigger = 0,
   onPersonNameLoaded,
   diagnosisDetail = null,
+  openingDiagnosisPreview = null,
   evaluationStandards,
   onCloseDiagnosis,
   canManageVideos = false,
@@ -211,7 +218,7 @@ export function PersonalCard({
       onOpenChange={(open) => {
         if (!open) {
           // 如果当前处于作品诊断状态，点遮罩优先退回档案卡，避免误关整个抽屉
-          if (diagnosisDetail) {
+          if (diagnosisDetail || openingDiagnosisPreview) {
             onCloseDiagnosis?.();
             return;
           }
@@ -224,6 +231,7 @@ export function PersonalCard({
         className={cn(
           "w-full p-0 flex flex-col bg-white border-l border-[#E2E2DF] shadow-claude-dialog transition-[max-width] duration-240 ease-smooth",
           diagnosisDetail ? "max-w-4xl sm:max-w-4xl" : "max-w-3xl sm:max-w-3xl",
+          openingDiagnosisPreview && "max-w-4xl sm:max-w-4xl",
         )}
       >
         {/* 视口叠层：档案卡与作品诊断共用同一网格单元。诊断打开时卡片仅视觉隐藏而非 display:none，
@@ -232,12 +240,16 @@ export function PersonalCard({
         {/* 档案卡主视图：在作品诊断打开时仅视觉隐藏（保住内部滚动条位置与图表状态），绝不卸载 DOM。
             min-w-0：本单元是自动列宽的网格项，默认 min-width:auto 会取内容 min-content，被悬停行情带里的
             长标题/宽指标顶到 849px，ResponsiveContainer 随父容器变宽导致折线图横向重排（"各种跳"）。 */}
-        <div className={cn("flex flex-col min-h-0 min-w-0 [grid-area:1/1]", diagnosisDetail && "invisible pointer-events-none")}>
+        <div className={cn("flex flex-col min-h-0 min-w-0 [grid-area:1/1]", diagnosisDetail && "invisible pointer-events-none", openingDiagnosisPreview && "invisible pointer-events-none")}>
           {/* 头部：名字 + 一句话结论；右侧只留「打开主页」与关闭 */}
           <SheetHeader className="flex flex-row items-start justify-between gap-3 shrink-0 px-6 pt-5 pb-3">
             {loading ? (
-              <div className="flex flex-col gap-1">
-                <Skeleton className="h-[26px] w-28 rounded-md" />
+              <div className="flex min-w-0 flex-col gap-1">
+                {initialName ? (
+                  <SheetTitle>{initialName}</SheetTitle>
+                ) : (
+                  <Skeleton className="h-[26px] w-28 rounded-md" />
+                )}
                 <Skeleton className="h-[18px] w-72 rounded-md" />
               </div>
             ) : error ? (
@@ -311,7 +323,7 @@ export function PersonalCard({
               <Skeleton className="h-72 w-full rounded-xl" />
             </>
           ) : data ? (
-            <>
+            <div className="space-y-5 animate-in fade-in duration-150">
               <PersonalCardWorks
                 data={data}
                 activeTab={activeTab}
@@ -332,10 +344,54 @@ export function PersonalCard({
                 diagnosisContext={diagnosisContext}
                 onClearHover={() => setHoveredWork(null)}
               />
-            </>
+            </div>
           ) : null}
         </div>
       </div>
+
+        {/* 内嵌作品诊断异步加载态：点击作品第 0ms 立即在同抽屉内展示标题与等高骨架 */}
+        {!diagnosisDetail && openingDiagnosisPreview && (
+          <div className="flex flex-col min-h-0 min-w-0 [grid-area:1/1] bg-white">
+            <SheetHeader className="shrink-0 gap-2 px-4 py-2 sm:px-6">
+              <div className="flex min-w-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onCloseDiagnosis}
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 -ml-2 text-[14px] text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413] transition-colors duration-150 cursor-pointer"
+                >
+                  <ChevronLeft className="size-3.5" aria-hidden />
+                  <span className="truncate">{(data?.name || initialName) ? `${data?.name || initialName} 的档案` : "个人档案"}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭作品诊断"
+                className="inline-flex size-7 items-center justify-center rounded-md text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413] transition-colors duration-150 cursor-pointer"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </SheetHeader>
+            <div className="flex-1 overflow-y-auto px-4 pt-3 pb-6 sm:px-6 space-y-5" role="status" aria-busy="true">
+              <div className="space-y-2">
+                <h3 className="font-serif text-[20px] leading-[1.30] tracking-tight text-[#141413]">
+                  {openingDiagnosisPreview.title || "正在载入作品诊断…"}
+                </h3>
+                <Skeleton className="h-4 w-48 rounded-md" />
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <Skeleton key={idx} className="h-20 w-full rounded-xl" />
+                ))}
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <Skeleton className="min-h-40 w-full rounded-xl" />
+                <Skeleton className="min-h-40 w-full rounded-xl" />
+              </div>
+              <Skeleton className="h-28 w-full rounded-xl" />
+            </div>
+          </div>
+        )}
 
         {/* 内嵌作品诊断子视图：外壳不重飞，宽度平滑延展至 896px，带 [← 返回档案] 面包屑 */}
         {diagnosisDetail && (

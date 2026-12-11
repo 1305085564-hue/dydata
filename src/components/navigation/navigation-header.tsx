@@ -32,6 +32,8 @@ interface NavigationHeaderProps {
   summaryError: string | null;
   onRefreshSummary: () => Promise<ActionCenterSummary | null>;
   onActionCenterChanged: () => void;
+  optimisticDelta?: number;
+  onOptimisticDeltaChange?: (delta: number) => void;
   name: string;
   accounts: Account[];
   selectedAccountId: string;
@@ -59,6 +61,8 @@ export function NavigationHeader({
   summaryError,
   onRefreshSummary,
   onActionCenterChanged,
+  optimisticDelta = 0,
+  onOptimisticDeltaChange,
   name,
   accounts,
   selectedAccountId,
@@ -94,6 +98,8 @@ export function NavigationHeader({
               summaryError={summaryError}
               onRefreshSummary={onRefreshSummary}
               onActionCenterChanged={onActionCenterChanged}
+              optimisticDelta={optimisticDelta}
+              onOptimisticDeltaChange={onOptimisticDeltaChange}
             />
             <UserWorkspacePopover
               name={name}

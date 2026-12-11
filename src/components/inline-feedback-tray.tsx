@@ -83,6 +83,30 @@ export function InlineFeedbackTray({
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
             handleSubmit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.nativeEvent.stopImmediatePropagation?.();
+            const rowEl =
+              e.currentTarget.closest<HTMLElement>(
+                "[data-feedback-row], [id^=\"approval-row-\"], tr, li, [role=\"listitem\"]",
+              ) ??
+              e.currentTarget.parentElement?.parentElement ??
+              null;
+            onCancel();
+            if (rowEl && typeof window !== "undefined") {
+              window.requestAnimationFrame(() => {
+                const focusTarget = rowEl.querySelector<HTMLElement>(
+                  "button:not([disabled]), [tabindex]:not([tabindex=\"-1\"])",
+                );
+                if (focusTarget) {
+                  focusTarget.focus({ preventScroll: true });
+                } else {
+                  if (!rowEl.hasAttribute("tabindex")) rowEl.setAttribute("tabindex", "-1");
+                  rowEl.focus({ preventScroll: true });
+                }
+              });
+            }
           }
         }}
         placeholder={placeholder}
@@ -95,20 +119,18 @@ export function InlineFeedbackTray({
         )}
       />
 
-      {hasAttemptedSubmit && required && !trimmed && (
-        <p className="text-[12px] text-status-danger pt-0.5">
-          {isWhitespaceOnly ? "驳回原因不能只有空格，说点具体的" : "驳回原因还没填"}
-        </p>
-      )}
-
-      {isExceeding && (
-        <p className="text-[12px] text-status-danger pt-0.5">
-          驳回原因不能超过 1000 字
-        </p>
-      )}
-
-      <div className="flex items-center justify-between text-[12px] pt-0.5">
-        <span className="text-[#78716C] truncate">{scopeHint}</span>
+      <div className="flex items-center justify-between gap-2 text-[12px] pt-0.5">
+        {isExceeding ? (
+          <span role="alert" className="text-status-danger truncate">
+            驳回原因不能超过 1000 字
+          </span>
+        ) : hasAttemptedSubmit && required && !trimmed ? (
+          <span role="alert" className="text-status-danger truncate">
+            {isWhitespaceOnly ? "驳回原因不能只有空格，说点具体的" : "驳回原因还没填"}
+          </span>
+        ) : (
+          <span className="text-[#78716C] truncate">{scopeHint}</span>
+        )}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"

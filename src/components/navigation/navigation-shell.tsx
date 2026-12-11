@@ -15,6 +15,7 @@ import {
   subscribeDashboardStore,
 } from "@/lib/dashboard-store";
 import { getCommandHubDefaultTab } from "@/lib/exemption-approvals";
+import { computeEffectiveTodoCount } from "@/lib/command-hub/domain/optimistic-count";
 import { getCachedActionCenterSummary } from "@/lib/navigation/data/action-center-summary";
 import { useSyncExternalStore } from "react";
 
@@ -55,6 +56,7 @@ export function NavBarClient({
   const router = useRouter();
   const [commandHubOpen, setCommandHubOpen] = useState(false);
   const [commandHubLoaded, setCommandHubLoaded] = useState(false);
+  const [optimisticDelta, setOptimisticDelta] = useState(0);
   const [commandHubTab, setCommandHubTab] = useState<"todos" | "approvals" | "history">(showAdmin ? "approvals" : "todos");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -66,7 +68,7 @@ export function NavBarClient({
   const snapshot = useSyncExternalStore(subscribeDashboardStore, getDashboardSnapshot, getDashboardSnapshot);
   const selectedAccountId = snapshot.selectedAccountId || accounts[0]?.id || "";
   const isAdmin = showAdmin;
-  const bellBadgeCount = summary?.todoCount ?? 0;
+  const bellBadgeCount = computeEffectiveTodoCount(summary?.todoCount, optimisticDelta);
 
   useEffect(() => {
     if (accounts.length > 0) initDashboardStore({ accounts });
@@ -139,6 +141,8 @@ export function NavBarClient({
         summaryError={error}
         onRefreshSummary={() => syncActionCenterSummary({ force: true })}
         onActionCenterChanged={handleActionCenterChanged}
+        optimisticDelta={optimisticDelta}
+        onOptimisticDeltaChange={setOptimisticDelta}
         name={name}
         accounts={accounts}
         selectedAccountId={selectedAccountId}

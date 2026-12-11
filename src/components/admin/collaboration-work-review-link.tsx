@@ -25,7 +25,7 @@ export type CollaborationDiagnosisDetail = {
 };
 
 export interface CollaborationDiagnosisContextValue {
-  openDiagnosisByReportId: (reportId: string) => Promise<void>;
+  openDiagnosisByReportId: (reportId: string, preview?: WorkReviewPreviewInfo) => Promise<void>;
   openingReportId: string | null;
 }
 
@@ -73,8 +73,12 @@ export function CollaborationWorkReviewLink({
   async function openReview() {
     if (isOpening) return;
 
+    const resolvedTitle = preview?.title || (typeof children === "string" ? children : undefined);
     if (diagnosisContext) {
-      await diagnosisContext.openDiagnosisByReportId(reportId);
+      await diagnosisContext.openDiagnosisByReportId(reportId, {
+        ...preview,
+        title: resolvedTitle,
+      });
       return;
     }
 

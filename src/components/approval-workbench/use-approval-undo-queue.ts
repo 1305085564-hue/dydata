@@ -20,6 +20,8 @@ export interface UndoEntry {
   dates?: string[];
   source: "exemption" | "fulfillment_appeal";
   suppressedTodoIds?: string[];
+  /** 本条审批乐观扣减顶栏待办数的数量（整单/申诉为 1..N；多日单尚未审完最后一日时为 0） */
+  optimisticCount: number;
 }
 
 function newUndoId() {
@@ -65,29 +67,38 @@ export function useApprovalUndoQueue({
   onExpire: (entry: UndoEntry) => void;
 }) {
   const [undoList, setUndoList] = useState<ActiveUndoItem[]>([]);
+  const [queuedEntries, setQueuedEntries] = useState<UndoEntry[]>([]);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
 
   const [controller] = useState(() =>
     createUndoQueueController<UndoEntry>({
       onChange: (snapshots) => {
         setUndoList((prev) => mergeUndoSnapshots(prev, snapshots));
+        const activeIds = new Set(snapshots.map((s) => s.id));
+        setQueuedEntries((prev) => (prev.every((e) => activeIds.has(e.id)) ? prev : prev.filter((e) => activeIds.has(e.id))));
       },
-      onExpire: () => undefined,
+      onExpire: (expired) => {
+        setQueuedEntries((prev) => prev.filter((e) => e.id !== expired.id));
+        onExpireRef.current(expired);
+      },
     }),
   );
-
-  useEffect(() => {
-    controller.setOnExpire(onExpire);
-  }, [controller, onExpire]);
 
   const schedule = useCallback((entry: Omit<UndoEntry, "id">) => {
     if (entry.requestIds.length === 0) return;
     const id = newUndoId();
+    const fullEntry: UndoEntry = { ...entry, id };
     const title = entry.feedback ? `${entry.title}（附原因）` : entry.title;
+    setQueuedEntries((current) => [...current, fullEntry]);
     setUndoList((current) => [
       ...current,
       { id, title, action: entry.action, remainingSeconds: computeRemainingSeconds(DEFAULT_UNDO_DURATION_MS) },
     ]);
-    controller.schedule({ ...entry, id });
+    controller.schedule(fullEntry);
   }, [controller]);
 
   const pauseUndo = useCallback(() => {
@@ -99,16 +110,28 @@ export function useApprovalUndoQueue({
   }, [controller]);
 
   const takeUndoEntry = useCallback((undoId: string): UndoEntry | null => {
-    return controller.take(undoId);
+    const taken = controller.take(undoId);
+    if (taken) {
+      setQueuedEntries((prev) => prev.filter((e) => e.id !== undoId));
+    }
+    return taken;
   }, [controller]);
 
-  // 关面板、关页面时，撤回窗口里还没提交的审批立刻补发，不能丢
-  const flushUndoQueue = useCallback((syncUi = true) => {
+  // 面板在站内关闭（组件仍挂载于顶栏 Portal）：立刻转入正式后台提交流程，保持乐观计数平稳过渡并在失败时回滚报错
+  const flushToImmediateCommit = useCallback(() => {
     const entries = controller.flush();
     if (entries.length === 0) return;
-    if (syncUi) {
-      queueMicrotask(() => setUndoList([]));
+    setUndoList([]);
+    setQueuedEntries([]);
+    for (const entry of entries) {
+      onExpireRef.current(entry);
     }
+  }, [controller]);
+
+  // 浏览器标签页真正关闭 / 刷新时：使用 keepalive 兜底补发
+  const flushKeepaliveOnUnload = useCallback(() => {
+    const entries = controller.flush();
+    if (entries.length === 0) return;
     for (const entry of entries) {
       if (entry.source === "fulfillment_appeal") {
         sendKeepalive("/api/admin/fulfillment/appeal/handle", {
@@ -130,24 +153,26 @@ export function useApprovalUndoQueue({
   }, [controller]);
 
   useEffect(() => {
-    const handleBeforeUnload = () => flushUndoQueue(false);
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    window.addEventListener("pagehide", handleBeforeUnload);
+    window.addEventListener("beforeunload", flushKeepaliveOnUnload);
+    window.addEventListener("pagehide", flushKeepaliveOnUnload);
     return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      window.removeEventListener("pagehide", handleBeforeUnload);
-      flushUndoQueue(false);
+      window.removeEventListener("beforeunload", flushKeepaliveOnUnload);
+      window.removeEventListener("pagehide", flushKeepaliveOnUnload);
+      flushKeepaliveOnUnload();
     };
-  }, [flushUndoQueue]);
+  }, [flushKeepaliveOnUnload]);
 
   const wasOpenRef = useRef(open);
   useEffect(() => {
-    if (wasOpenRef.current && !open) flushUndoQueue(true);
+    if (wasOpenRef.current && !open) {
+      flushToImmediateCommit();
+    }
     wasOpenRef.current = open;
-  }, [flushUndoQueue, open]);
+  }, [flushToImmediateCommit, open]);
 
   return {
     undoList,
+    queuedEntries,
     pauseUndo,
     resumeUndo,
     schedule,

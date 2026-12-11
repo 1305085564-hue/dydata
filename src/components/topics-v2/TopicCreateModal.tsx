@@ -289,7 +289,6 @@ export function TopicCreateModal({
     };
   }, [hook, isOpen, title]);
 
-  if (!isOpen) return null;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -346,7 +345,7 @@ export function TopicCreateModal({
       }}
     >
       <DialogContent
-        className={`flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border border-[#E2E2DF] bg-white/95 p-6 shadow-claude-dialog transition duration-150 ${
+        className={`flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border border-[#E2E2DF] bg-white p-6 shadow-claude-dialog ${
           createMode === "batch" && importStep === "preview"
             ? "sm:max-w-4xl"
             : "sm:max-w-lg"

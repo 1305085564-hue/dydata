@@ -2,6 +2,7 @@
 
 import { ZoomIn } from "lucide-react";
 import { ScreenshotImage } from "@/components/screenshot/screenshot-image";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useScreenshotGrant } from "@/components/screenshot-grant";
 
 /**
@@ -17,6 +18,7 @@ export interface ContentDetailEvidenceProps {
   handleImageLoad: (url: string, ratio: number) => void;
   handleImageError?: (url: string) => void;
   setPreviewIndex: (index: number) => void;
+  loading?: boolean;
 }
 
 const WIDE_RATIO = 1.15;
@@ -30,6 +32,7 @@ export function ContentDetailEvidence({
   handleImageLoad,
   handleImageError,
   setPreviewIndex,
+  loading = false,
 }: ContentDetailEvidenceProps) {
   const { ready: screenshotGrantReady } = useScreenshotGrant();
 
@@ -50,7 +53,12 @@ export function ContentDetailEvidence({
           return (
             <figure key={key} className="space-y-1">
               <figcaption className="text-[12px] text-[#78716C]">{label}</figcaption>
-              {!shot ? (
+              {loading && !shot ? (
+                <Skeleton
+                  data-slot="content-evidence-skeleton"
+                  className="min-h-40 w-full rounded-xl"
+                />
+              ) : !shot ? (
                 <div className="flex min-h-40 items-center justify-center rounded-xl border border-dashed border-[#E2E2DF] px-4 text-[12px] text-[#A8A29E]">
                   还没上传{label}截图
                 </div>

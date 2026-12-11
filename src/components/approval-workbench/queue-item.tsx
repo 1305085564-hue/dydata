@@ -43,11 +43,12 @@ export function QueueItem(props: QueueItemProps) {
     <motion.div
       {...listItemMotion}
       id={`approval-row-${index}`}
+      tabIndex={-1}
       data-focused={focused || undefined}
       onPointerEnter={onFocus}
       onClick={onFocus}
       className={cn(
-        "flex gap-3 rounded-xl px-4 py-3 transition-colors duration-150",
+        "flex gap-3 rounded-xl px-4 py-3 outline-none transition-colors duration-150",
         rowSelectionClass(focused),
       )}
     >
@@ -256,6 +257,7 @@ function Actions({
     <div className="mt-2 flex items-center justify-end gap-2">
       <button
         type="button"
+        data-reject-trigger="true"
         onClick={(e) => {
           e.stopPropagation();
           onReject();

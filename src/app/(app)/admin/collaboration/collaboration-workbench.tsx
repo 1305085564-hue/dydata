@@ -32,6 +32,7 @@ import { useCollaborationTabData } from "./use-collaboration-tab-data";
 import {
   CollaborationDiagnosisContext,
   type CollaborationDiagnosisDetail,
+  type WorkReviewPreviewInfo,
 } from "@/components/admin/collaboration-work-review-link";
 import { useCollaborationDetailMode } from "@/lib/table-view-mode";
 
@@ -113,6 +114,8 @@ export function CollaborationWorkbench({
   // 视频诊断大抽屉状态：支持就地直出，不发生路由跳转与页面卸载
   const [diagnosisDetail, setDiagnosisDetail] = useState<CollaborationDiagnosisDetail | null>(null);
   const [openingReportId, setOpeningReportId] = useState<string | null>(null);
+  const [openingDiagnosisPreview, setOpeningDiagnosisPreview] = useState<WorkReviewPreviewInfo | null>(null);
+  const diagnosisRequestSeqRef = useRef(0);
 
   // 岗位小队编制本地状态（支持就地静默更新）
   const [currentRawGroups, setCurrentRawGroups] = useState<WorkGroupRow[]>(workGroupRawGroups);
@@ -206,13 +209,24 @@ export function CollaborationWorkbench({
     Boolean(resolvedWorkGroupViews?.ready) &&
     !activeGroupDetail;
 
-  const openDiagnosisByReportId = useCallback(async (reportId: string) => {
-    if (openingReportId) return;
+  const closeDiagnosis = useCallback(() => {
+    diagnosisRequestSeqRef.current += 1;
+    setOpeningReportId(null);
+    setOpeningDiagnosisPreview(null);
+    setDiagnosisDetail(null);
+  }, []);
+
+  const openDiagnosisByReportId = useCallback(async (reportId: string, preview?: WorkReviewPreviewInfo) => {
+    if (openingReportId === reportId) return;
+    const reqSeq = ++diagnosisRequestSeqRef.current;
+    setDiagnosisDetail(null);
     setOpeningReportId(reportId);
+    setOpeningDiagnosisPreview(preview ?? { title: "正在载入作品诊断…" });
     try {
       const response = await fetch(
         `/api/admin/collaboration/work-video?reportId=${encodeURIComponent(reportId)}`,
       );
+      if (reqSeq !== diagnosisRequestSeqRef.current) return;
       const payload = (await response.json().catch(() => ({}))) as {
         videoId?: string;
         video?: CollaborationDiagnosisDetail["video"] | null;
@@ -222,7 +236,9 @@ export function CollaborationWorkbench({
         contentQuality?: CollaborationDiagnosisDetail["contentQuality"];
         error?: string;
       };
+      if (reqSeq !== diagnosisRequestSeqRef.current) return;
       if (!response.ok || !payload.videoId) {
+        setOpeningDiagnosisPreview(null);
         toast.error(payload.error || "没能打开视频诊断");
         return;
       }
@@ -235,12 +251,19 @@ export function CollaborationWorkbench({
           contentQuality: payload.contentQuality ?? null,
         });
       } else {
+        setOpeningDiagnosisPreview(null);
         toast.error("没拿到这件作品的详细诊断数据");
       }
     } catch {
-      toast.error("刚才没能打开视频诊断，重试一下");
+      if (reqSeq === diagnosisRequestSeqRef.current) {
+        setOpeningDiagnosisPreview(null);
+        toast.error("刚才没能打开视频诊断，重试一下");
+      }
     } finally {
-      setOpeningReportId(null);
+      if (reqSeq === diagnosisRequestSeqRef.current) {
+        setOpeningReportId(null);
+        setOpeningDiagnosisPreview(null);
+      }
     }
   }, [openingReportId]);
 
@@ -387,7 +410,7 @@ export function CollaborationWorkbench({
   // 全局键盘快捷翻月（DOET #2）
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (manageDrawerOpen || Boolean(selectedPersonId) || Boolean(diagnosisDetail)) return;
+      if (manageDrawerOpen || Boolean(selectedPersonId) || Boolean(diagnosisDetail) || Boolean(openingReportId)) return;
       const target = e.target as HTMLElement | null;
       if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
       if (e.key === "ArrowLeft") {
@@ -456,6 +479,7 @@ export function CollaborationWorkbench({
         personCardRefreshKey={personCardRefreshKey}
         diagnosisDetail={diagnosisDetail}
         openingReportId={openingReportId}
+        openingDiagnosisPreview={openingDiagnosisPreview}
         leaderboardDialogOpen={leaderboardDialogOpen}
         rulesEntry={rulesEntry}
         talents={talents}
@@ -478,7 +502,7 @@ export function CollaborationWorkbench({
         onSelectGroup={handleSelectGroup}
         onSelectPerson={handleSelectPerson}
         onLeaderboardChange={setLeaderboardDialogOpen}
-        onCloseDiagnosis={() => setDiagnosisDetail(null)}
+        onCloseDiagnosis={closeDiagnosis}
         onLifecycleChanged={handleDiagnosisLifecycleChanged}
         onCloseManageDrawer={() => {
           setManageDrawerOpen(false);

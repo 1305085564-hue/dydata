@@ -179,7 +179,7 @@ export function PremiumSettingsModal({
             transition={SETTINGS_MODAL_TRANSITION}
             onClick={() => onOpenChange(false)}
             aria-hidden="true"
-            className="absolute inset-0 bg-[#141413]/60 backdrop-blur-md"
+            className="absolute inset-0 bg-[#141413]/20"
           />
 
           <motion.div
@@ -189,9 +189,9 @@ export function PremiumSettingsModal({
             aria-modal="true"
             aria-labelledby="premium-settings-title"
             tabIndex={-1}
-            initial={{ scale: 0.98, opacity: 0, y: 8 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.98, opacity: 0, y: 8 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={SETTINGS_MODAL_TRANSITION}
             className={cn(
               "relative flex h-[min(620px,calc(100dvh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-white shadow-claude-dialog sm:h-[520px] sm:flex-row",

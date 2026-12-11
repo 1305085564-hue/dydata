@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import type { ActionCenterSummary } from "@/lib/action-center/types";
+import { computeEffectiveTodoCount } from "@/lib/command-hub/domain/optimistic-count";
 import { cn } from "@/lib/utils";
 
 const ApprovalWorkbench = dynamic(
@@ -25,6 +26,8 @@ interface ActionCenterControlsProps {
   summaryError: string | null;
   onRefreshSummary: () => Promise<ActionCenterSummary | null>;
   onActionCenterChanged: () => void;
+  optimisticDelta?: number;
+  onOptimisticDeltaChange?: (delta: number) => void;
 }
 
 export function ActionCenterControls({
@@ -40,8 +43,10 @@ export function ActionCenterControls({
   summaryError,
   onRefreshSummary,
   onActionCenterChanged,
+  optimisticDelta = 0,
+  onOptimisticDeltaChange,
 }: ActionCenterControlsProps) {
-  const todoCount = summary?.todoCount ?? 0;
+  const todoCount = computeEffectiveTodoCount(summary?.todoCount, optimisticDelta);
   const countLabel = todoCount > 99 ? "99+" : String(todoCount);
   // 「有没有事等我」是外框唯一的答案：直接写字「待办 3」，不让人先认铃铛再找角标。
   // 有事深字，没事浅字；位置不动，只换墨色。行动中枢面板本身不在这里改。
@@ -80,6 +85,7 @@ export function ActionCenterControls({
             summaryError={summaryError}
             onRefreshSummary={onRefreshSummary}
             onActionCenterChanged={onActionCenterChanged}
+            onOptimisticDeltaChange={onOptimisticDeltaChange}
           />,
           document.body,
         )}

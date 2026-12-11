@@ -11,13 +11,13 @@ type SheetSide = "right" | "left" | "top" | "bottom"
 
 const sideClasses: Record<SheetSide, string> = {
   right:
-    "top-[var(--app-top-offset,64px)] bottom-0 right-0 h-[calc(100dvh-var(--app-top-offset,64px))] data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-right-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-right-16",
+    "top-[var(--app-top-offset,64px)] bottom-0 right-0 h-[calc(100dvh-var(--app-top-offset,64px))] rounded-l-2xl data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-right-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-right-16",
   left:
-    "top-[var(--app-top-offset,64px)] bottom-0 left-0 h-[calc(100dvh-var(--app-top-offset,64px))] data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-16",
+    "top-[var(--app-top-offset,64px)] bottom-0 left-0 h-[calc(100dvh-var(--app-top-offset,64px))] rounded-r-2xl data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-16",
   top:
-    "top-[var(--app-top-offset,64px)] inset-x-0 w-full data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-top-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-top-16",
+    "top-[var(--app-top-offset,64px)] inset-x-0 w-full rounded-b-2xl data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-top-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-top-16",
   bottom:
-    "inset-x-0 bottom-0 w-full data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-16",
+    "inset-x-0 bottom-0 w-full rounded-t-2xl data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-16 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-16",
 }
 
 function Sheet({ ...props }: DialogPrimitive.Root.Props) {
@@ -41,7 +41,7 @@ function SheetOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
     <DialogPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed top-[var(--app-top-offset,64px)] bottom-0 inset-x-0 isolate z-[70] bg-[#141413]/20 duration-280 ease-smooth data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed top-[var(--app-top-offset,64px)] bottom-0 inset-x-0 isolate z-[70] bg-[#141413]/20 ease-smooth data-open:duration-240 data-closed:duration-180 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className,
       )}
       {...props}
@@ -69,7 +69,7 @@ function SheetContent({
       <DialogPrimitive.Popup
         data-slot="sheet-content"
         className={cn(
-          "fixed z-[70] flex flex-col gap-4 overscroll-contain bg-white text-[14px] text-[#1F1E1D] shadow-claude-dialog outline-none duration-280 ease-smooth",
+          "fixed z-[70] flex flex-col gap-4 overscroll-contain bg-white text-[14px] text-[#1F1E1D] shadow-claude-dialog outline-none ease-smooth data-open:duration-240 data-closed:duration-180",
           sideClasses[side],
           className,
         )}
@@ -148,7 +148,7 @@ function SheetTitle({ className, ...props }: DialogPrimitive.Title.Props) {
     <DialogPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "text-[20px] leading-[1.30] text-[#141413]",
+        "font-serif text-[20px] leading-[1.30] tracking-tight text-[#141413]",
         className,
       )}
       {...props}

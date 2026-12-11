@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
+import { buildDashboardTopicHref } from "@/lib/topics/dashboard-context";
 import { Card } from "@/components/ui/card";
 import type { TopicPoolExplorerProps } from "@/lib/topics/domain/pool-view";
 import { shouldHandleInPlaceLinkClick } from "@/lib/navigation/link-click";
@@ -102,17 +104,35 @@ export function PoolTable({
                       )}
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onGoToFeishu(item);
-                        }}
-                        className="px-2.5 h-7 rounded-md text-[12px] font-normal transition active:scale-[0.99] active:duration-120 cursor-pointer bg-[#F1F1F0] text-[#1F1E1D] hover:bg-[#EBEBE9]"
-                        aria-label={isWriting ? "继续创作" : "去飞书创作"}
-                      >
-                        {isWriting ? "继续创作" : "去飞书创作"}
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {isWriting && (
+                          <>
+                            <span className="inline-flex items-center gap-1 text-[12px] text-[#1F1E1D]">
+                              <span className="size-1.5 rounded-full bg-status-info shrink-0" aria-hidden="true" />
+                              <span>创作中</span>
+                            </span>
+                            <Link
+                              href={buildDashboardTopicHref(item.id, item.title)}
+                              prefetch={false}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center px-2.5 h-7 rounded-md border border-[#D97757] text-[#D97757] hover:bg-[#D97757]/5 text-[12px] font-normal transition-colors cursor-pointer"
+                            >
+                              去交这条作业
+                            </Link>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onGoToFeishu(item);
+                          }}
+                          className="px-2.5 h-7 rounded-md text-[12px] font-normal transition active:scale-[0.99] active:duration-120 cursor-pointer bg-[#F1F1F0] text-[#1F1E1D] hover:bg-[#EBEBE9]"
+                          aria-label={isWriting ? "继续创作" : "去飞书创作"}
+                        >
+                          {isWriting ? "继续创作" : "去飞书创作"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

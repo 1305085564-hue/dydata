@@ -13,6 +13,10 @@ import {
   type ContentView,
   useContentPageQuery,
 } from "./content-page-query";
+import { cn } from "@/lib/utils";
+import { buildSnapshotMap } from "@/lib/review-queue";
+import type { VideoMetricsSnapshot } from "@/types";
+import type { VideoRow } from "@/lib/content/domain/detail";
 import { useContentTopicLibrary } from "./content-topic-library";
 import { buildStepContentVideoNavigation, resolveContentVideoPosition } from "./content-video-navigation";
 
@@ -39,6 +43,62 @@ const AuthorWorksDrawer = dynamic(
  */
 function preloadContentDetailDialogModule() {
   return import("./content-detail-dialog");
+}
+
+export function resolveActiveContentDetailView(input: {
+  selectedVideoId: string;
+  selectedLoadedDetail?: AdminContentVideoDetail;
+  directVideoDetail: AdminContentVideoDetail | null;
+  listVideoMap: ReadonlyMap<string, VideoRow>;
+  listSnapshotMap: ReadonlyMap<string, VideoMetricsSnapshot>;
+  crossPagePreview: { video: VideoRow; snapshot: VideoMetricsSnapshot | null } | null;
+}): {
+  selectedDetail: AdminContentVideoDetail | null;
+  previewVideo: VideoRow | null;
+  previewSnapshot: VideoMetricsSnapshot | null;
+  detailLoading: boolean;
+} {
+  const {
+    selectedVideoId,
+    selectedLoadedDetail,
+    directVideoDetail,
+    listVideoMap,
+    listSnapshotMap,
+    crossPagePreview,
+  } = input;
+
+  if (selectedLoadedDetail && selectedLoadedDetail.video.id === selectedVideoId) {
+    return {
+      selectedDetail: selectedLoadedDetail,
+      previewVideo: selectedLoadedDetail.video,
+      previewSnapshot: selectedLoadedDetail.snapshot,
+      detailLoading: false,
+    };
+  }
+
+  if (directVideoDetail?.video.id === selectedVideoId) {
+    return {
+      selectedDetail: directVideoDetail,
+      previewVideo: directVideoDetail.video,
+      previewSnapshot: directVideoDetail.snapshot,
+      detailLoading: false,
+    };
+  }
+
+  const listVideo =
+    listVideoMap.get(selectedVideoId) ??
+    (crossPagePreview?.video.id === selectedVideoId ? crossPagePreview.video : null);
+  const listSnapshot =
+    listSnapshotMap.get(selectedVideoId) ??
+    (crossPagePreview?.video.id === selectedVideoId ? crossPagePreview.snapshot : null) ??
+    null;
+
+  return {
+    selectedDetail: null,
+    previewVideo: listVideo,
+    previewSnapshot: listSnapshot,
+    detailLoading: true,
+  };
 }
 
 // 稳定空数组引用，避免每次渲染都给 memo 化的 ContentList 传新 prop。
@@ -156,6 +216,19 @@ export function ContentPageClient({
   const [lastDisplayedDetail, setLastDisplayedDetail] = useState<AdminContentVideoDetail | null>(
     directVideoDetail ?? null,
   );
+  const [crossPagePreview, setCrossPagePreview] = useState<{
+    video: VideoRow;
+    snapshot: VideoMetricsSnapshot | null;
+  } | null>(null);
+  const [isSteppingPage, setIsSteppingPage] = useState(false);
+  const [everOpenedDetail, setEverOpenedDetail] = useState(Boolean(selectedVideoId));
+  const [closingFallback, setClosingFallback] = useState<{
+    video: VideoRow;
+    snapshot: VideoMetricsSnapshot | null;
+  } | null>(null);
+  if (selectedVideoId && !everOpenedDetail) {
+    setEverOpenedDetail(true);
+  }
   const [detailError, setDetailError] = useState<{ videoId: string; message: string } | null>(null);
   const [detailRequestAttempt, setDetailRequestAttempt] = useState(0);
   const selectedLoadedDetail = selectedVideoId ? loadedDetails[selectedVideoId] : undefined;
@@ -283,6 +356,7 @@ export function ContentPageClient({
         toast.info("相邻作品暂时无法定位，请刷新列表后重试");
         return;
       }
+      setIsSteppingPage(true);
       void loadData(view, perspective, teamId, {
         background: true,
         page: nextPage,
@@ -296,6 +370,11 @@ export function ContentPageClient({
             toast.info("相邻作品已变化，请重新打开列表");
             return;
           }
+          const nextSnapMap = buildSnapshotMap(nextData.snapshots);
+          setCrossPagePreview({
+            video: targetVideo as unknown as VideoRow,
+            snapshot: nextSnapMap.get(targetVideo.id) ?? null,
+          });
           const params = new URLSearchParams(window.location.search);
           params.set("page", String(nextPage));
           params.set("cursor", cursor);
@@ -309,17 +388,39 @@ export function ContentPageClient({
           openVideo(targetVideo.id);
           window.history.replaceState(null, "", nav.href);
         },
+      }).finally(() => {
+        setIsSteppingPage(false);
       });
     },
     [data.cursors, data.summary.page, loadData, openVideo, perspective, reviewVideos, teamId, videoPosition.pageIndex, view],
   );
 
+  const listVideoMap = useMemo(
+    () => new Map(reviewVideos.map((item) => [item.id, item as unknown as VideoRow])),
+    [reviewVideos],
+  );
+  const listSnapshotMap = useMemo(
+    () => buildSnapshotMap(data.snapshots),
+    [data.snapshots],
+  );
+
   let diagnosisDrawerNode = null;
   if (selectedVideoId) {
-    // 抽屉已打开时切换下一条作品：在新详情请求返回前保持上一条详情挂载，原地无感替换内容，避免抽屉先收起再重弹
-    const selectedDetail = selectedLoadedDetail ?? lastDisplayedDetail ?? null;
-    const selectedVideo = selectedDetail?.video ?? (directVideoDetail?.video.id === selectedVideoId ? directVideoDetail.video : null);
-    const selectedSnapshot = selectedDetail?.snapshot ?? null;
+    // 切换下一条作品且完整详情仍在异步拉取时：立即将列表已持有的新作品标题、作者与核心四项指标先行渲染上屏，不挂上一条旧详情
+    const activeView = resolveActiveContentDetailView({
+      selectedVideoId,
+      selectedLoadedDetail,
+      directVideoDetail,
+      listVideoMap,
+      listSnapshotMap,
+      crossPagePreview,
+    });
+    const selectedDetail = activeView.selectedDetail;
+    const selectedVideo = selectedDetail?.video ?? activeView.previewVideo ?? (directVideoDetail?.video.id === selectedVideoId ? directVideoDetail.video : null);
+    const selectedSnapshot = selectedDetail?.snapshot ?? activeView.previewSnapshot ?? null;
+    if (selectedVideo && closingFallback?.video.id !== selectedVideo.id) {
+      setClosingFallback({ video: selectedVideo, snapshot: selectedSnapshot });
+    }
     // 详情已返回当前作品的真实分类，优先使用，避免入库状态未加载时丢失第四格与评级。
     // 深链回退仍限定同一个视频，避免切换作品时串用分类。
     const selectedTopicKind = selectedVideo
@@ -359,8 +460,6 @@ export function ContentPageClient({
         onLifecycleChanged={() => {
           setLastDisplayedDetail(null);
           closeVideo();
-          // 生命周期动作与 24h 补录都是写操作：绕过 60 秒缓存取最新列表，
-          // 否则「刚移入回收站的作品」还会留在「全部」里最长一分钟
           void loadData(view, perspective, teamId, { fresh: true });
         }}
         onToggleTopicLibrary={permissionInfo.permissions.review_content && selectedVideo
@@ -373,7 +472,8 @@ export function ContentPageClient({
         evaluationStandards={selectedLoadedDetail?.evaluationStandards ?? data.evaluationStandards}
         currentIndex={videoPosition.currentIndex}
         totalCount={videoPosition.totalCount}
-        switching={!selectedLoadedDetail && selectedVideo.id !== selectedVideoId}
+        switching={isSteppingPage}
+        detailLoading={activeView.detailLoading}
         onStepVideo={handleStepVideo}
         onSelectAuthor={handleSelectAuthor}
         ownerNames={data.ownerNames}
@@ -382,6 +482,20 @@ export function ContentPageClient({
       <div role="status" className="fixed inset-x-4 bottom-6 z-50 rounded-md border border-[#E2E2DF] bg-white p-4 text-sm text-[#78716C] shadow-lg">
         正在加载视频详情…
       </div>
+    );
+  } else if (everOpenedDetail && (closingFallback || lastDisplayedDetail)) {
+    const fallbackVideo = closingFallback?.video ?? lastDisplayedDetail?.video ?? null;
+    const fallbackSnapshot = closingFallback ? closingFallback.snapshot : lastDisplayedDetail?.snapshot ?? null;
+    diagnosisDrawerNode = (
+      <ContentDetailDialog
+        open={false}
+        onOpenChange={() => {}}
+        video={fallbackVideo}
+        snapshot={fallbackSnapshot}
+        onLifecycleChanged={() => {}}
+        evaluationStandards={data.evaluationStandards}
+        ownerNames={data.ownerNames}
+      />
     );
   }
 
@@ -392,8 +506,14 @@ export function ContentPageClient({
         ref={listRef}
         aria-busy={isLoading}
         data-content-first-id={data.videos[0]?.id ?? ""}
+        data-split-open={selectedVideoId ? "true" : undefined}
         onPointerEnter={handleListPointerEnter}
-        className="flex flex-1 flex-col scroll-mt-8"
+        className={cn(
+          "flex flex-1 flex-col scroll-mt-8 min-w-0 transition-[width] duration-240 ease-smooth",
+          selectedVideoId
+            ? "w-full md:w-[calc(100%-max(0px,50%-50cqw+clamp(520px,60vw,820px)+1rem))] lg:w-[calc(100%-max(0px,50%-50cqw+clamp(520px,58vw,820px)+1rem))]"
+            : "w-full",
+        )}
       >
         <div className={`transition-opacity duration-200 ${isLoading ? "opacity-65" : "opacity-100"}`}>
           <ContentList

@@ -76,6 +76,20 @@ export function useTopicWorkBreakdownState({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
 
+  // J/K 翻题保持标准 Sheet 外壳不重挂载：subTopicId 变化时第 0 帧同步切换卡片摘要并回到详情态
+  const [prevSubTopicId, setPrevSubTopicId] = useState<string | null>(subTopicId);
+  if (subTopicId !== prevSubTopicId) {
+    setPrevSubTopicId(subTopicId);
+    if (subTopicId) {
+      setDrawerMode("detail");
+      setDeleteErrorMsg(null);
+      setEditTitleError("");
+      if (initialSubTopic && initialSubTopic.id === subTopicId) {
+        setSubTopicInfo(initialSubTopic);
+      }
+    }
+  }
+
   const handleClose = useCallback(() => {
     const targetEl = previousActiveElement.current;
     onClose();
@@ -117,8 +131,7 @@ export function useTopicWorkBreakdownState({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && subTopicId) {
-        handleClose();
+      if (e.key === "Escape") {
         return;
       }
       const target = e.target as HTMLElement | null;
