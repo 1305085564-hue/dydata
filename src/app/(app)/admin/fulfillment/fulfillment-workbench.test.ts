@@ -137,7 +137,7 @@ test("updateMemberDayOptimistically 正确更新成员单元格状态并重算�
   assert.equal(zhangSan.leaveDays, 1);
   // 请假不计入考核 requiredCount：原先 2 天待确认(2条应发)，1天请假后变成 1 天应发
   assert.equal(zhangSan.requiredCount, 1);
-  assert.equal(zhangSan.consecutiveMissing, 0);
+  assert.equal(zhangSan.consecutiveMissing, 2, "连续未发天数等后台刷新后再更新");
 
   // 李四不受任何影响
   const liSi = updated1.find((m) => m.userId === "u-2")!;

@@ -90,7 +90,10 @@ test("管理后台每个导出操作：没有权限一律拦下，且不碰数�
     dbCalls.length = 0;
     let result;
     try {
-      result = await action(...buildArgs(action.length));
+      const args = name.endsWith("#archiveMemberBatch")
+        ? [["323e4567-e89b-42d3-a456-426614174003"], "离职"]
+        : buildArgs(action.length);
+      result = await action(...args);
     } catch (error) {
       problems.push(`${name}: 调用直接抛错（${error instanceof Error ? error.message : String(error)}）`);
       continue;

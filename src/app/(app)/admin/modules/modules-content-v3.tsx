@@ -371,7 +371,10 @@ export function AdminModulesContentV3({
     startTransition(async () => {
       const { successIds, failures } = await archiveMemberGroups(
         ids,
-        (group) => archiveMemberBatch(group, reason),
+        async (group) => {
+          const { results, error } = await archiveMemberBatch(group, reason);
+          return error ? group.map((id) => ({ id, error })) : results;
+        },
         (completed, total) => setBatchArchiveProgress({ completed, total }),
       );
 

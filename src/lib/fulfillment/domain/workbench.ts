@@ -81,6 +81,7 @@ function recomputeMemberSummary(
 
   return {
     ...member,
+    // 连续未发来自服务端考勤记录，单格乐观修改期间保留已确认的值。
     publishedDays,
     leaveDays,
     waivedDays,

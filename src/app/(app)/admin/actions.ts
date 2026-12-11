@@ -1,5 +1,7 @@
 "use server";
 
+import { hasFixedPermission } from "@/lib/company-permissions";
+import { getUserPermissions } from "@/lib/permissions";
 import { MEMBER_ARCHIVE_BATCH_SIZE, type MemberArchiveResult } from "@/lib/modules/domain/batch-archive";
 import { actionName, validActionIds } from "@/lib/server-action-input";
 import type { RestoreMemberActionResult } from "@/lib/member-lifecycle";
@@ -50,16 +52,26 @@ export async function archiveMember(
   return archiveMemberImplementation(targetUserId, reason);
 }
 
-export async function archiveMemberBatch(ids: string[], reason: string): Promise<MemberArchiveResult[]> {
-  if (!Array.isArray(ids) || ids.length > MEMBER_ARCHIVE_BATCH_SIZE || new Set(ids).size !== ids.length) {
-    throw new Error("批量归档参数格式不正确");
+export async function archiveMemberBatch(ids: string[], reason: string): Promise<{
+  results: MemberArchiveResult[];
+  error?: string;
+}> {
+  const actor = await getUserPermissions();
+  if (!actor || !hasFixedPermission(actor.companyRole, "manage_members")) {
+    return { results: [], error: "无权限归档成员" };
   }
-  // 每条沿用单人归档的权限、范围和审计检查。
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MEMBER_ARCHIVE_BATCH_SIZE || new Set(ids).size !== ids.length) {
+    return { results: [], error: "批量归档参数格式不正确" };
+  }
+
+  // 每条沿用单人归档的成员范围和审计检查。
   const outcomes = await Promise.allSettled(ids.map((id) => archiveMember(id, reason)));
-  return outcomes.map((outcome, index) => ({
-    id: ids[index],
-    error: outcome.status === "fulfilled" ? outcome.value.error : "未能确认归档结果，请刷新后重试",
-  }));
+  return {
+    results: outcomes.map((outcome, index) => ({
+      id: ids[index],
+      error: outcome.status === "fulfilled" ? outcome.value.error : "未能确认归档结果，请刷新后重试",
+    })),
+  };
 }
 
 export async function restoreMember(targetUserId: string): Promise<RestoreMemberActionResult> {
