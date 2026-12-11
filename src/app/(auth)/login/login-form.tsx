@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert } from "@/components/ui/alert";
 import { feedbackToast } from "@/components/ui/feedback-toast";
 import { buildAuthPathWithNext, getLoginErrorMessage, sanitizeNextPath } from "@/lib/auth-password";
+import { cn } from "@/lib/utils";
 
 import { AuthShell } from "../_components/auth-shell";
 
@@ -37,7 +38,12 @@ function SubmitButton() {
   const { pending } = useFormStatus();
 
   return (
-    <Button size="l" className="w-full font-normal relative overflow-hidden rounded-md transition-colors duration-100 active:scale-[0.99] active:duration-120 shadow-input" disabled={pending} type="submit">
+    <Button
+      size="l"
+      className="w-full font-normal relative overflow-hidden rounded-md active:scale-[0.99] shadow-input"
+      disabled={pending}
+      type="submit"
+    >
       {pending ? (
         <span className="inline-flex items-center gap-2">
           <Loader2 className="size-4 animate-spin text-white" />
@@ -70,14 +76,26 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [keepLoggedIn, setKeepLoggedIn] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [passwordShaking, setPasswordShaking] = useState(false);
   const [showArchivedAlert, setShowArchivedAlert] = useState(archived);
   const [showExpiredAlert, setShowExpiredAlert] = useState(
     searchParams?.get("error") === "expired"
   );
   const passwordInputRef = useRef<HTMLInputElement>(null);
+  const shakeResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeRafRef = useRef<number | null>(null);
   const isFirstRender = useRef(true);
 
   const emailValue = state.email || email;
+
+  useEffect(() => {
+    return () => {
+      if (shakeResetTimerRef.current) clearTimeout(shakeResetTimerRef.current);
+      if (shakeRafRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(shakeRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isFirstRender.current) {
@@ -85,12 +103,31 @@ export function LoginForm({
       return;
     }
     if (state.error) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 登录失败后清空密码并聚焦，属错误响应的一次性重置
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 登录失败后清空密码、触发水平轻抖并回焦，属错误响应的一次性反馈
       setPassword("");
       passwordInputRef.current?.focus();
       feedbackToast.error(getLoginErrorMessage(state.error));
+
+      if (shakeResetTimerRef.current) clearTimeout(shakeResetTimerRef.current);
+      if (shakeRafRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(shakeRafRef.current);
+      }
+      setPasswordShaking(false);
+      const startShake = () => {
+        shakeRafRef.current = null;
+        setPasswordShaking(true);
+        shakeResetTimerRef.current = setTimeout(() => {
+          shakeResetTimerRef.current = null;
+          setPasswordShaking(false);
+        }, 320);
+      };
+      if (typeof requestAnimationFrame === "function") {
+        shakeRafRef.current = requestAnimationFrame(startShake);
+      } else {
+        startShake();
+      }
     }
-  }, [state.error]);
+  }, [state]);
 
   useEffect(() => {
     if (notice) feedbackToast.success(notice);
@@ -168,14 +205,17 @@ export function LoginForm({
               value={password}
               ref={passwordInputRef}
               aria-invalid={Boolean(state.error)}
-              className="h-9 pr-9 text-[14px]"
+              onAnimationEnd={() => setPasswordShaking(false)}
+              className={cn(
+                "h-9 pr-9 text-[14px]",
+                passwordShaking && "animate-shake-horizontal",
+              )}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#78716C] hover:text-[#1F1E1D] focus:outline-none transition-colors p-0.5 rounded-md"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#78716C] hover:text-[#1F1E1D] outline-none focus-visible:ring-2 focus-visible:ring-[#1F1E1D]/10 focus-visible:text-[#141413] transition-colors p-0.5 rounded-md cursor-pointer"
               aria-label={showPassword ? "隐藏密码" : "显示密码"}
-              tabIndex={-1}
             >
               {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             </button>

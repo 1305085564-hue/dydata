@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import type { NavGroup, NavSubItem } from "@/lib/navigation/domain/navigation";
@@ -15,10 +15,11 @@ const ITEM =
   "inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[13px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-status-info/20 lg:px-3 lg:text-[14px]";
 const ITEM_ON = "bg-[#F1F1F0] text-[#141413]";
 const ITEM_OFF = "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413]";
-/** 下拉浮层：白底 + 浮层阴影，不做毛玻璃 */
+/** 下拉浮层：白底 + 浮层阴影 + 150ms 轻淡入与 4px 微落定过渡，不做毛玻璃 */
 const PANEL = "absolute left-0 top-full z-50 pt-1";
-const PANEL_BODY = "w-44 rounded-xl border border-[#E2E2DF] bg-white p-1 shadow-claude-float";
-const MENU_ITEM = "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-[14px] transition-colors duration-150";
+const PANEL_BODY = "nav-dropdown-enter w-44 rounded-xl border border-[#E2E2DF] bg-white p-1 shadow-claude-float";
+const MENU_ITEM =
+  "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-[14px] outline-none transition-colors duration-150 focus-visible:bg-[#EBEBE9] focus-visible:text-[#141413] focus-visible:ring-2 focus-visible:ring-status-info/20";
 const MENU_ON = "bg-[#F1F1F0] text-[#141413]";
 const MENU_OFF = "text-[#1F1E1D] hover:bg-[#EBEBE9] hover:text-[#141413]";
 
@@ -34,6 +35,7 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
   const [openDropdown, setOpenDropdown] = useState<OpenDropdown | null>(null);
   const dropdownCloseTimerRef = useRef<NodeJS.Timeout | null>(null);
   const dropdownContainersRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const dropdownTriggersRef = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const clearDropdownCloseTimer = useCallback(() => {
     if (dropdownCloseTimerRef.current) {
@@ -42,10 +44,41 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
     }
   }, []);
 
-  const closeDropdown = useCallback(() => {
+  const closeDropdown = useCallback((restoreFocusKey?: string) => {
     clearDropdownCloseTimer();
     setOpenDropdown(null);
+    if (restoreFocusKey) {
+      dropdownTriggersRef.current[restoreFocusKey]?.focus();
+    }
   }, [clearDropdownCloseTimer]);
+
+  const getMenuItems = useCallback((key: string): HTMLElement[] => {
+    const container = dropdownContainersRef.current[key];
+    if (!container) return [];
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-nav-submenu-item="true"]'));
+  }, []);
+
+  const focusMenuItemAt = useCallback((key: string, target: "first" | "last" | number) => {
+    const focusNow = () => {
+      const items = getMenuItems(key);
+      if (items.length === 0) return;
+      const index =
+        target === "first"
+          ? 0
+          : target === "last"
+            ? items.length - 1
+            : ((target % items.length) + items.length) % items.length;
+      items[index]?.focus();
+    };
+    const existing = getMenuItems(key);
+    if (existing.length > 0) {
+      focusNow();
+    } else if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(focusNow);
+    } else {
+      setTimeout(focusNow, 0);
+    }
+  }, [getMenuItems]);
 
   const scheduleDropdownClose = useCallback((key: string) => {
     clearDropdownCloseTimer();
@@ -82,6 +115,61 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
     );
   }, [clearDropdownCloseTimer]);
 
+  const handleDropdownKeyDown = useCallback(
+    (key: string, event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === "Escape") {
+        if (openDropdown?.key === key) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeDropdown(key);
+        }
+        return;
+      }
+
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") {
+        return;
+      }
+
+      event.preventDefault();
+      clearDropdownCloseTimer();
+
+      const isCurrentlyOpen = openDropdown?.key === key;
+      if (!isCurrentlyOpen || !openDropdown?.pinned) {
+        setOpenDropdown({ key, pinned: true });
+      }
+
+      if (!isCurrentlyOpen) {
+        focusMenuItemAt(key, event.key === "ArrowUp" || event.key === "End" ? "last" : "first");
+        return;
+      }
+
+      const items = getMenuItems(key);
+      if (items.length === 0) {
+        focusMenuItemAt(key, event.key === "ArrowUp" || event.key === "End" ? "last" : "first");
+        return;
+      }
+
+      if (event.key === "Home") {
+        focusMenuItemAt(key, "first");
+        return;
+      }
+      if (event.key === "End") {
+        focusMenuItemAt(key, "last");
+        return;
+      }
+
+      const activeEl = document.activeElement as HTMLElement | null;
+      const currentIndex = activeEl ? items.indexOf(activeEl) : -1;
+      if (currentIndex === -1) {
+        focusMenuItemAt(key, event.key === "ArrowUp" ? "last" : "first");
+      } else {
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        focusMenuItemAt(key, currentIndex + delta);
+      }
+    },
+    [clearDropdownCloseTimer, closeDropdown, focusMenuItemAt, getMenuItems, openDropdown],
+  );
+
   useEffect(() => () => clearDropdownCloseTimer(), [clearDropdownCloseTimer]);
 
   useEffect(() => {
@@ -90,9 +178,20 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
       const container = dropdownContainersRef.current[openDropdown.key];
       if (container && !container.contains(event.target as Node)) setOpenDropdown(null);
     };
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const container = dropdownContainersRef.current[openDropdown.key];
+      const activeInside = container?.contains(document.activeElement) ?? false;
+      event.preventDefault();
+      closeDropdown(activeInside ? openDropdown.key : undefined);
+    };
     document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [openDropdown]);
+    document.addEventListener("keydown", handleDocumentKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleDocumentKeyDown);
+    };
+  }, [closeDropdown, openDropdown]);
 
   useEffect(() => {
     const timer = setTimeout(() => setOpenDropdown(null), 0);
@@ -118,6 +217,8 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
         key={child.href}
         href={child.href}
         prefetch={false}
+        role="menuitem"
+        data-nav-submenu-item="true"
         aria-current={active ? "page" : undefined}
         onMouseEnter={() => prefetchOnHover(child.href)}
         onClick={() => closeDropdown()}
@@ -153,6 +254,8 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
           );
         }
 
+        const menuId = `desktop-nav-menu-${group.key}`;
+
         return (
           <div
             key={group.key}
@@ -162,12 +265,17 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
             }}
             onMouseEnter={() => handleDropdownHoverOpen(group.key)}
             onMouseLeave={(event) => handleDropdownHoverLeave(group.key, event)}
+            onKeyDown={(event) => handleDropdownKeyDown(group.key, event)}
           >
             <button
+              ref={(node) => {
+                dropdownTriggersRef.current[group.key] = node;
+              }}
               type="button"
               onClick={() => handleDropdownTriggerClick(group.key)}
               aria-expanded={isDropdownOpen}
-              aria-haspopup="true"
+              aria-haspopup="menu"
+              aria-controls={isDropdownOpen ? menuId : undefined}
               className={cn(ITEM, isGroupActive || isDropdownOpen ? ITEM_ON : ITEM_OFF)}
             >
               {group.icon && <group.icon aria-hidden="true" className="size-4 shrink-0" />}
@@ -180,7 +288,9 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
 
             {isDropdownOpen && group.children && (
               <div className={PANEL}>
-                <div className={PANEL_BODY}>{group.children.map(menuLink)}</div>
+                <div id={menuId} role="menu" aria-label={group.label} className={PANEL_BODY}>
+                  {group.children.map(menuLink)}
+                </div>
               </div>
             )}
           </div>
@@ -193,12 +303,17 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
           ref={(node) => {
             dropdownContainersRef.current[compactMoreKey] = node;
           }}
+          onKeyDown={(event) => handleDropdownKeyDown(compactMoreKey, event)}
         >
           <button
+            ref={(node) => {
+              dropdownTriggersRef.current[compactMoreKey] = node;
+            }}
             type="button"
             onClick={() => handleDropdownTriggerClick(compactMoreKey)}
             aria-expanded={compactMoreOpen}
-            aria-haspopup="true"
+            aria-haspopup="menu"
+            aria-controls={compactMoreOpen ? "desktop-nav-menu-compact-more" : undefined}
             className={cn(
               ITEM,
               compactMoreOpen || compactMoreGroups.some((group) => isNavGroupActive(group, pathname)) ? ITEM_ON : ITEM_OFF,
@@ -210,7 +325,7 @@ export function DesktopNavMenu({ navGroups }: { navGroups: NavGroup[] }) {
 
           {compactMoreOpen && (
             <div className={PANEL}>
-              <div className={PANEL_BODY}>
+              <div id="desktop-nav-menu-compact-more" role="menu" aria-label="更多导航" className={PANEL_BODY}>
                 {compactMoreGroups.map((group) => {
                   if (group.href && group.match) {
                     return menuLink({ href: group.href, label: group.label, icon: group.icon, match: group.match });

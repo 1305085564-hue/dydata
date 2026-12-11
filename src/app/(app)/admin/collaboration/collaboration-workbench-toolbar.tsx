@@ -102,7 +102,7 @@ export function CollaborationWorkbenchToolbar({
                 aria-selected={active}
                 onClick={() => onSegmentChange(item.key)}
                 className={`h-7 px-3 rounded-md text-[14px] transition-colors duration-150 cursor-pointer ${
-                  active ? "bg-[#F1F1F0] text-[#141413]" : "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413]"
+                  active ? "bg-[#F1F1F0] text-[#141413] active:bg-[#E4E4E1]" : "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413] active:bg-[#E4E4E1]"
                 }`}
               >
                 {item.label}

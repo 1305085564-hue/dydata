@@ -5,32 +5,65 @@ import { cn } from "@/lib/utils";
 
 type NetworkState = "online" | "offline" | "recovered";
 
+export const NETWORK_BAR_TRANSITION_MS = 150;
+export const NETWORK_RECOVERED_HOLD_MS = 2000;
+
 export function NetworkStatusBar() {
   const [state, setState] = useState<NetworkState>("online");
+  const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const clearTimer = () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
+    const clearTimers = () => {
+      if (holdTimerRef.current) {
+        clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = null;
+      }
+      if (exitTimerRef.current) {
+        clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (rafRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+
+    const scheduleEnter = () => {
+      if (typeof requestAnimationFrame === "function") {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          setVisible(true);
+        });
+      } else {
+        setVisible(true);
       }
     };
 
     const handleOffline = () => {
-      clearTimer();
+      clearTimers();
       setState("offline");
-      setVisible(true);
+      setMounted(true);
+      scheduleEnter();
     };
 
     const handleOnline = () => {
-      clearTimer();
+      clearTimers();
       setState("recovered");
-      timerRef.current = setTimeout(() => {
+      setMounted(true);
+      setVisible(true);
+      holdTimerRef.current = setTimeout(() => {
+        holdTimerRef.current = null;
         setVisible(false);
-        timerRef.current = setTimeout(() => setState("online"), 300);
-      }, 2000);
+        exitTimerRef.current = setTimeout(() => {
+          exitTimerRef.current = null;
+          setMounted(false);
+          setState("online");
+        }, NETWORK_BAR_TRANSITION_MS + 20);
+      }, NETWORK_RECOVERED_HOLD_MS);
     };
 
     window.addEventListener("offline", handleOffline);
@@ -39,35 +72,37 @@ export function NetworkStatusBar() {
     if (!navigator.onLine) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState("offline");
+      setMounted(true);
       setVisible(true);
     }
 
     return () => {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
-      clearTimer();
+      clearTimers();
     };
   }, []);
 
   useEffect(() => {
-    if (visible) {
-      document.documentElement.style.setProperty("--network-bar-offset", "2rem");
-    } else {
-      document.documentElement.style.setProperty("--network-bar-offset", "0px");
-    }
+    document.documentElement.style.setProperty("--network-bar-offset", visible ? "2rem" : "0px");
     return () => {
       document.documentElement.style.setProperty("--network-bar-offset", "0px");
     };
   }, [visible]);
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   const isOffline = state === "offline";
 
   return (
     <div
+      data-visible={visible ? "true" : "false"}
+      aria-hidden={!visible || undefined}
       className={cn(
-        "fixed inset-x-0 top-0 z-[60] flex h-8 items-center justify-center gap-2 border-b border-[#E2E2DF] bg-white px-4 text-[14px] text-[#1F1E1D]",
+        "fixed inset-x-0 top-0 z-[60] flex h-8 items-center justify-center gap-2 border-b border-[#E2E2DF] bg-white px-4 text-[14px] text-[#1F1E1D] transition-[transform,opacity] duration-150 ease-smooth",
+        visible
+          ? "translate-y-0 opacity-100"
+          : "-translate-y-full opacity-0 pointer-events-none",
       )}
       role="status"
       aria-live="polite"

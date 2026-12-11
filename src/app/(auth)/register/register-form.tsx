@@ -73,7 +73,7 @@ function SubmitButton({ disabled }: { disabled?: boolean }) {
 
   return (
     <Button
-      className="w-full h-10 text-[14px] font-normal relative overflow-hidden rounded-md transition-colors duration-100 active:scale-[0.99] active:duration-120 shadow-input"
+      size="l" className="w-full font-normal relative overflow-hidden rounded-md active:scale-[0.99] shadow-input"
       disabled={pending || disabled}
       type="submit"
     >

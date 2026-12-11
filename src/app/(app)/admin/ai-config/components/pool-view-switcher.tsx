@@ -15,7 +15,7 @@ export const SEGMENT_TRACK = "inline-flex items-center p-0.5 rounded-md bg-[#F1F
 export function segmentClass(active: boolean) {
   return cn(
     "px-3 py-1 rounded-md transition-colors text-[12px] cursor-pointer",
-    active ? "bg-white text-[#141413] shadow-input" : "text-[#78716C] hover:text-[#141413]",
+    active ? "bg-white text-[#141413] shadow-input active:bg-[#F7F7F6]" : "text-[#78716C] hover:bg-[#EBEBE9]/70 hover:text-[#141413] active:bg-[#E4E4E1]",
   );
 }
 

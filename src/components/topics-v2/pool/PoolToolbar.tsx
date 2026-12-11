@@ -204,7 +204,7 @@ export function PoolToolbar({
           <button
             type="button"
             onClick={onToggleDisplayMode}
-            className="group relative size-7 inline-flex items-center justify-center rounded-md text-[#1F1E1D] hover:text-[#141413] hover:bg-[#EBEBE9] transition active:scale-[0.95] active:duration-120 cursor-pointer"
+            className="group relative size-7 inline-flex items-center justify-center rounded-md text-[#1F1E1D] hover:text-[#141413] hover:bg-[#EBEBE9] transition active:scale-[0.94] active:bg-[#E4E4E1] active:duration-120 cursor-pointer"
             title={displayMode === "grid" ? "切换为表格视图" : "切换为卡片视图"}
             aria-label={displayMode === "grid" ? "切换为表格视图" : "切换为卡片视图"}
           >

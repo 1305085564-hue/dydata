@@ -71,7 +71,7 @@ export function CopyButton({
       aria-label={ariaLabel}
       data-copied={copied ? "true" : undefined}
       className={cn(
-        "inline-flex items-center gap-1 rounded-md text-[12px] font-normal text-[#78716C] transition-colors hover:text-[#141413] cursor-pointer",
+        "inline-flex items-center gap-1 rounded-md text-[12px] font-normal text-[#78716C] transition-[transform,background-color,color] duration-150 ease-smooth hover:bg-[#EBEBE9]/60 hover:text-[#141413] active:bg-[#E4E4E1] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
         className,
       )}
     >

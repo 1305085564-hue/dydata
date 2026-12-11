@@ -96,6 +96,39 @@
   background-attachment: local, local, scroll, scroll;
 }
 
+/* 桌面顶栏多级下拉菜单：150ms 轻淡入与 4px 微落定过渡 */
+@keyframes nav-dropdown-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nav-dropdown-enter {
+  animation: nav-dropdown-enter 150ms var(--ease-smooth);
+}
+
+/* AI 配置「去修 →」定位到位后的 1 秒暖橙淡底呼吸高亮 */
+@keyframes warm-focus-breathe {
+  0% {
+    background-color: rgba(217, 119, 87, 0);
+  }
+  30% {
+    background-color: rgba(217, 119, 87, 0.14);
+  }
+  100% {
+    background-color: rgba(217, 119, 87, 0);
+  }
+}
+
+.animate-warm-focus-breathe {
+  animation: warm-focus-breathe 1000ms var(--ease-smooth) 1;
+}
+
 /* 无障碍：减弱动效偏好——全站兜底（规范 §5.2）。
    系统开启「减弱动态效果」后，所有过渡与动画瞬间完成，滚动也不再平滑。
    做法参考 OpenMausBot（Apache-2.0）src/styles.css 的全局回退。 */

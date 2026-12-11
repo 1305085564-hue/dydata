@@ -80,7 +80,7 @@ export function MemberToolbar({
           }}
           className={cn(
             QUIET_BUTTON,
-            memberView === "active" ? "bg-[#F1F1F0] text-[#141413]" : "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413]",
+            memberView === "active" ? "bg-[#F1F1F0] text-[#141413] active:bg-[#E4E4E1]" : "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413] active:bg-[#E4E4E1]",
           )}
         >
           在职
@@ -100,7 +100,7 @@ export function MemberToolbar({
           }}
           className={cn(
             QUIET_BUTTON,
-            memberView === "archived" ? "bg-[#F1F1F0] text-[#141413]" : "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413]",
+            memberView === "archived" ? "bg-[#F1F1F0] text-[#141413] active:bg-[#E4E4E1]" : "text-[#78716C] hover:bg-[#EBEBE9] hover:text-[#141413] active:bg-[#E4E4E1]",
           )}
         >
           归档

@@ -70,7 +70,7 @@ export function NavigationHeader({
 }: NavigationHeaderProps) {
   return (
     <header
-      className="fixed inset-x-0 top-[var(--network-bar-offset,0px)] z-50 hidden border-b border-[#E2E2DF] bg-[#FCFCFB] pt-[var(--app-safe-top,0px)] md:block"
+      className="fixed inset-x-0 top-[var(--network-bar-offset,0px)] z-50 hidden border-b border-[#E2E2DF] bg-[#FCFCFB] pt-[var(--app-safe-top,0px)] transition-[top] duration-150 ease-smooth md:block"
     >
       <div className="px-3.5 sm:px-6">
         <div className="mx-auto flex h-[var(--app-nav-height)] w-full max-w-[var(--app-rail,80rem)] items-center gap-4">
