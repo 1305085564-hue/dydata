@@ -382,15 +382,15 @@ export function EvaluationStandardsTabs({
                     <TableCell className="text-[14px] text-[#141413]">
                       当前合计
                     </TableCell>
-                    <TableCell className="text-right tabular-nums" aria-live="polite">
+                    <TableCell className="text-right tabular-nums" aria-live="polite" data-slot="retention-weight-total">
                       {retentionSummary.status === "exact" ? (
                         <span className="text-[14px] text-[#141413]">
-                          当前合计：{retentionSummary.formattedTotal}%
+                          {retentionSummary.formattedTotal}%
                         </span>
                       ) : (
                         <span className="inline-flex flex-wrap items-center justify-end gap-1 text-[14px] text-status-warning-text">
                           <span className="size-1.5 shrink-0 rounded-full bg-status-warning" aria-hidden="true" />
-                          <span>当前合计：{retentionSummary.formattedTotal}%</span>
+                          <span>{retentionSummary.formattedTotal}%</span>
                           {retentionSummary.hintText ? (
                             <span>（{retentionSummary.hintText}）</span>
                           ) : null}

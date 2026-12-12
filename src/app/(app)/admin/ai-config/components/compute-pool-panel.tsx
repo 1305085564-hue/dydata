@@ -371,9 +371,17 @@ export function ComputePoolPanel({ focusRequest = null }: { focusRequest?: Model
     if (!focusedModelId || viewMode !== "model") return;
     let card: HTMLElement | null = null;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let clearBreatheTimer: ReturnType<typeof setTimeout> | undefined;
     const highlight = () => {
       window.removeEventListener("scroll", followScroll, true);
-      card?.classList.add("animate-warm-focus-breathe");
+      if (!card) return;
+      card.classList.remove("animate-warm-focus-breathe");
+      void card.offsetWidth;
+      card.classList.add("animate-warm-focus-breathe");
+      clearTimeout(clearBreatheTimer);
+      clearBreatheTimer = setTimeout(() => {
+        card?.classList.remove("animate-warm-focus-breathe");
+      }, 1050);
     };
     const followScroll = () => {
       clearTimeout(settleTimer);
@@ -391,6 +399,7 @@ export function ComputePoolPanel({ focusRequest = null }: { focusRequest?: Model
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(settleTimer);
+      clearTimeout(clearBreatheTimer);
       window.removeEventListener("scroll", followScroll, true);
       card?.classList.remove("animate-warm-focus-breathe");
     };

@@ -24,6 +24,10 @@ export class FakeNode {
     return this.childNodes[this.childNodes.length - 1] ?? null;
   }
 
+  get children(): FakeElement[] {
+    return this.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
+  }
+
   get nextSibling(): FakeNode | null {
     if (!this.parentNode) return null;
     const idx = this.parentNode.childNodes.indexOf(this);
@@ -123,11 +127,26 @@ export function findClosestElement(start: FakeElement | null, selectorList: stri
   return null;
 }
 
+const FAKE_STYLE_PROTO = {
+  setProperty(this: Record<string, string>, key: string, value: string | null) {
+    if (value == null || value === "") delete this[key];
+    else this[key] = String(value);
+  },
+  removeProperty(this: Record<string, string>, key: string) {
+    const prev = this[key] ?? "";
+    delete this[key];
+    return prev;
+  },
+  getPropertyValue(this: Record<string, string>, key: string) {
+    return this[key] ?? "";
+  },
+};
+
 export class FakeElement extends FakeNode {
   tagName: string;
   namespaceURI: string;
   attributes: Record<string, string> = {};
-  style: Record<string, string> = {};
+  style: Record<string, string> = Object.create(FAKE_STYLE_PROTO) as Record<string, string>;
   listeners: Record<string, EventListenerFn[]> = {};
   disabled = false;
   tabIndex = 0;
@@ -232,6 +251,11 @@ export class FakeElement extends FakeNode {
     return [this.getBoundingClientRect()];
   }
 
+  matches(selectorList: string): boolean {
+    const parts = selectorList.split(",").map((s) => s.trim()).filter(Boolean);
+    return parts.some((sel) => matchesSimpleSelector(this, sel));
+  }
+
   closest(selectorList: string): FakeElement | null {
     return findClosestElement(this, selectorList);
   }
@@ -320,6 +344,7 @@ export function dispatchBubble(start: FakeElement, event: FakeEvent): boolean {
 
 export class FakeDocument extends FakeNode {
   documentElement: FakeElement;
+  head: FakeElement;
   body: FakeElement;
   activeElement: FakeElement | null = null;
   listeners: Record<string, EventListenerFn[]> = {};
@@ -328,8 +353,14 @@ export class FakeDocument extends FakeNode {
     super(9, null as unknown as FakeDocument);
     this.ownerDocument = this;
     this.documentElement = new FakeElement("html", this);
+    this.head = new FakeElement("head", this);
     this.body = new FakeElement("body", this);
+    this.documentElement.appendChild(this.head);
     this.documentElement.appendChild(this.body);
+  }
+
+  getElementsByTagName(tag: string): FakeElement[] {
+    return tag === "*" ? this.querySelectorAll("div,span,p,a,button,input,head,body") : this.querySelectorAll(tag);
   }
 
   createElement(tag: string) {

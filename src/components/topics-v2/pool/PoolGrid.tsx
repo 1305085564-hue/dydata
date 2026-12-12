@@ -40,7 +40,7 @@ export function PoolGrid({
                 key={item.id}
                 role="article"
                 aria-label={`选题：${item.title}`}
-                className="group relative p-4 hover:shadow-claude-float has-[a:focus-visible]:ring-1 has-[a:focus-visible]:ring-[#141413]/10 transition duration-200 cursor-pointer flex flex-col justify-between min-h-[44px]"
+                className="group relative p-4 hover:bg-[#F7F7F6] has-[a:focus-visible]:ring-1 has-[a:focus-visible]:ring-[#141413]/10 transition-colors duration-150 cursor-pointer flex flex-col justify-between min-h-[44px]"
               >
                 <div>
                   {/* 顶栏：分类印记与定位小红点 */}
