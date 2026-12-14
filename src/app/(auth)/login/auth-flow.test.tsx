@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { act, startTransition } from "react";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
 import { LoginForm } from "./login-form";
 import { getPostLoginRedirectPath } from "./post-login-redirect";
@@ -10,8 +13,41 @@ import {
   getLoginErrorMessage,
   getLoginNotice,
 } from "@/lib/auth-password";
+import { FakeElement, FakeEvent, FakeMouseEvent, setupDomTestEnv } from "@/lib/testing/dom-harness";
 
 const loginPageSource = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+
+function makeRouter(): AppRouterInstance {
+  return {
+    back() {},
+    forward() {},
+    refresh() {},
+    push() {},
+    replace() {},
+    prefetch() {},
+    bfcacheId: "auth-flow-test",
+  };
+}
+
+function setupGlobalSelf() {
+  const prevSelf = (globalThis as Record<string, unknown>).self;
+  Object.defineProperty(globalThis, "self", {
+    value: globalThis.window,
+    configurable: true,
+    writable: true,
+  });
+  return () => {
+    if (prevSelf === undefined) {
+      delete (globalThis as Record<string, unknown>).self;
+    } else {
+      Object.defineProperty(globalThis, "self", {
+        value: prevSelf,
+        configurable: true,
+        writable: true,
+      });
+    }
+  };
+}
 
 test("登录表单会保留传入邮箱并显示忘记密码入口", () => {
   const html = renderToStaticMarkup(
@@ -91,4 +127,135 @@ test("忘记密码入口明确提示联系管理员，不承诺已发送邮件",
 
 test("旧密码恢复链接的登录提示同样引导联系管理员", () => {
   assert.equal(getLoginNotice({ reset: "pkce" }), PASSWORD_RESET_UNAVAILABLE_MESSAGE);
+});
+
+test("移动端自动填充未触发 onChange 时，切换免密/显隐不会清空输入框且提交能兜底读到 DOM 值", async () => {
+  const env = setupDomTestEnv();
+  const cleanupSelf = setupGlobalSelf();
+  const submittedPayloads: Array<{ email: string; password: string }> = [];
+
+  const mounted = await env.mount(
+    <AppRouterContext.Provider value={makeRouter()}>
+      <SearchParamsContext.Provider value={new URLSearchParams()}>
+        <LoginForm
+          action={async (_prev, formData) => {
+            const email = formData.get("email")?.toString() ?? "";
+            const password = formData.get("password")?.toString() ?? "";
+            submittedPayloads.push({ email, password });
+            if (!email || !password) {
+              return { error: "邮箱和密码还没填。", email };
+            }
+            return { error: null, email };
+          }}
+        />
+      </SearchParamsContext.Provider>
+    </AppRouterContext.Provider>,
+  );
+
+  try {
+    const emailInput = mounted.container.querySelector("#email") as HTMLInputElement | null;
+    const pwdInput = mounted.container.querySelector("#password") as HTMLInputElement | null;
+    const toggleBtn = mounted.container.querySelector('button[aria-label="显示密码"]');
+    assert.ok(emailInput);
+    assert.ok(pwdInput);
+    assert.ok(toggleBtn);
+
+    // 模拟浏览器/iOS WebView 自动填充直接写入 DOM.value 且不触发 React onChange
+    emailInput.value = "10839653@qq.com";
+    pwdInput.value = "secret-pass";
+
+    // 切换显示密码触发重渲染，不应覆盖或清空自动填充的 DOM 值
+    await act(async () => {
+      toggleBtn.dispatchEvent(new FakeMouseEvent("click", { bubbles: true }));
+    });
+    assert.equal(emailInput.value, "10839653@qq.com");
+    assert.equal(pwdInput.value, "secret-pass");
+
+    // 模拟 FormData 未带上自动填充字段时，submitAction 仍会从 DOM ref 兜底读取
+    const form = mounted.container.querySelector("form") as unknown as FakeElement & Record<string, unknown>;
+    const reactPropsKey = Object.keys(form).find((k) => k.startsWith("__reactProps$"));
+    const formProps = reactPropsKey ? (form[reactPropsKey] as { action?: (fd: FormData) => unknown }) : undefined;
+    await act(async () => {
+      assert.equal(typeof formProps?.action, "function");
+      const emptyFormData = new FormData();
+      startTransition(() => {
+        void formProps!.action!(emptyFormData);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    assert.deepEqual(submittedPayloads, [{ email: "10839653@qq.com", password: "secret-pass" }]);
+    assert.equal(mounted.container.querySelector('[role="alert"]'), null);
+  } finally {
+    await mounted.unmount();
+    cleanupSelf();
+    env.cleanup();
+  }
+});
+
+test("登录报错后密码 DOM 清空、邮箱仍可编辑，且用户重新输入时立即清除错误提示", async () => {
+  const env = setupDomTestEnv();
+  const cleanupSelf = setupGlobalSelf();
+
+  const mounted = await env.mount(
+    <AppRouterContext.Provider value={makeRouter()}>
+      <SearchParamsContext.Provider value={new URLSearchParams()}>
+        <LoginForm
+          action={async (_prev, formData) => ({
+            error: "邮箱和密码还没填。",
+            email: formData.get("email")?.toString() ?? "",
+          })}
+        />
+      </SearchParamsContext.Provider>
+    </AppRouterContext.Provider>,
+  );
+
+  try {
+    const emailInput = mounted.container.querySelector("#email") as HTMLInputElement | null;
+    const pwdInput = mounted.container.querySelector("#password") as HTMLInputElement | null;
+    assert.ok(emailInput);
+    assert.ok(pwdInput);
+
+    emailInput.value = "10839653@qq.com";
+    pwdInput.value = "autofilled-pass";
+
+    const form = mounted.container.querySelector("form") as unknown as FakeElement & Record<string, unknown>;
+    const reactPropsKey = Object.keys(form).find((k) => k.startsWith("__reactProps$"));
+    const formProps = reactPropsKey ? (form[reactPropsKey] as { action?: (fd: FormData) => unknown }) : undefined;
+    await act(async () => {
+      const fd = new FormData();
+      fd.set("email", "10839653@qq.com");
+      startTransition(() => {
+        void formProps!.action!(fd);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    assert.equal(mounted.container.querySelector('[role="alert"]')?.textContent, "邮箱和密码还没填。");
+    assert.equal(pwdInput.value, "");
+    assert.equal(pwdInput.getAttribute("aria-invalid"), "true");
+
+    // 报错后邮箱不被 state.email 锁死，且输入密码会立即清除报错态
+    emailInput.value = "other@qq.com";
+    assert.equal(emailInput.value, "other@qq.com");
+
+    pwdInput.value = "new-pass";
+    await act(async () => {
+      const fakePwd = pwdInput as unknown as FakeElement & Record<string, unknown>;
+      const pwdPropsKey = Object.keys(fakePwd).find((k) => k.startsWith("__reactProps$"));
+      const pwdProps = pwdPropsKey ? (fakePwd[pwdPropsKey] as { onInput?: (e: unknown) => void }) : undefined;
+      if (typeof pwdProps?.onInput === "function") {
+        pwdProps.onInput({ target: fakePwd, currentTarget: fakePwd });
+      } else {
+        fakePwd.dispatchEvent(new FakeEvent("input", { bubbles: true }));
+      }
+    });
+
+    assert.equal(mounted.container.querySelector('[role="alert"]'), null);
+    assert.equal(pwdInput.getAttribute("aria-invalid"), "false");
+  } finally {
+    await mounted.unmount();
+    cleanupSelf();
+    env.cleanup();
+  }
 });

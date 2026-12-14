@@ -67,26 +67,54 @@ export function LoginForm({
   const forgotPasswordHref = buildAuthPathWithNext("/forgot-password", next);
   const registerHref = buildAuthPathWithNext("/register", next);
 
-  const [state, formAction] = useActionState(action, {
-    ...initialState,
-    email: initialEmail,
-  });
-
-  const [email, setEmail] = useState(initialEmail);
-  const [password, setPassword] = useState("");
-  const [keepLoggedIn, setKeepLoggedIn] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [passwordShaking, setPasswordShaking] = useState(false);
-  const [showArchivedAlert, setShowArchivedAlert] = useState(archived);
-  const [showExpiredAlert, setShowExpiredAlert] = useState(
-    searchParams?.get("error") === "expired"
-  );
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const shakeResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeRafRef = useRef<number | null>(null);
   const isFirstRender = useRef(true);
 
-  const emailValue = state.email || email;
+  const submitAction = async (
+    prevState: LoginFormState,
+    formData: FormData,
+  ): Promise<LoginFormState> => {
+    // 移动端 WebView（如百度 App / iOS WKWebView）自动填充可能不触发 React onChange，
+    // 提交时兜底从 DOM ref 读取真实值写回 FormData，避免出现输入框有值却提示“邮箱和密码还没填。”
+    const resolvedEmail =
+      formData.get("email")?.toString().trim() ||
+      emailInputRef.current?.value.trim() ||
+      "";
+    const resolvedPassword =
+      formData.get("password")?.toString() ||
+      passwordInputRef.current?.value ||
+      "";
+
+    formData.set("email", resolvedEmail);
+    formData.set("password", resolvedPassword);
+
+    return action(prevState, formData);
+  };
+
+  const [state, formAction] = useActionState(submitAction, {
+    ...initialState,
+    email: initialEmail,
+  });
+
+  const [keepLoggedIn, setKeepLoggedIn] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [passwordShaking, setPasswordShaking] = useState(false);
+  const [dismissedErrorState, setDismissedErrorState] = useState<LoginFormState | null>(null);
+  const [showArchivedAlert, setShowArchivedAlert] = useState(archived);
+  const [showExpiredAlert, setShowExpiredAlert] = useState(
+    searchParams?.get("error") === "expired"
+  );
+
+  const visibleError = state.error && dismissedErrorState !== state ? state.error : null;
+
+  const clearVisibleError = () => {
+    if (visibleError) {
+      setDismissedErrorState(state);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -102,16 +130,21 @@ export function LoginForm({
       isFirstRender.current = false;
       return;
     }
+    if (state.email && emailInputRef.current && emailInputRef.current.value !== state.email) {
+      emailInputRef.current.value = state.email;
+    }
     if (state.error) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 登录失败后清空密码、触发水平轻抖并回焦，属错误响应的一次性反馈
-      setPassword("");
-      passwordInputRef.current?.focus();
+      if (passwordInputRef.current) {
+        passwordInputRef.current.value = "";
+        passwordInputRef.current.focus();
+      }
       feedbackToast.error(getLoginErrorMessage(state.error));
 
       if (shakeResetTimerRef.current) clearTimeout(shakeResetTimerRef.current);
       if (shakeRafRef.current !== null && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(shakeRafRef.current);
       }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 登录失败后触发水平轻抖，属错误响应的一次性反馈
       setPasswordShaking(false);
       const startShake = () => {
         shakeRafRef.current = null;
@@ -171,13 +204,15 @@ export function LoginForm({
           <Label htmlFor="email">邮箱</Label>
           <Input
             autoComplete="email"
+            defaultValue={initialEmail}
             id="email"
             name="email"
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={clearVisibleError}
+            onInput={clearVisibleError}
             placeholder="you@dydata.cc"
+            ref={emailInputRef}
             required
             type="email"
-            value={emailValue}
             className="h-9 text-[14px]"
           />
         </div>
@@ -198,13 +233,13 @@ export function LoginForm({
               autoComplete="current-password"
               id="password"
               name="password"
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={clearVisibleError}
+              onInput={clearVisibleError}
               placeholder="输入密码"
               required
               type={showPassword ? "text" : "password"}
-              value={password}
               ref={passwordInputRef}
-              aria-invalid={Boolean(state.error)}
+              aria-invalid={Boolean(visibleError)}
               onAnimationEnd={() => setPasswordShaking(false)}
               className={cn(
                 "h-9 pr-9 text-[14px]",
@@ -220,9 +255,9 @@ export function LoginForm({
               {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             </button>
           </div>
-          {state.error ? (
+          {visibleError ? (
             <p className="text-[12px] font-normal text-status-danger animate-in fade-in duration-200" role="alert">
-              {getLoginErrorMessage(state.error)}
+              {getLoginErrorMessage(visibleError)}
             </p>
           ) : null}
         </div>
