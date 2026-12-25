@@ -1,49 +1,62 @@
-import { SHANGHAI_TIME_ZONE } from "@/lib/business-time";
 import type { BreakoutGrade } from "@/lib/breakout-rating";
-import { buildWorkContentQualityFromMetrics } from "@/lib/content-quality";
 import {
-  contentAchievementTone,
   DEFAULT_EVALUATION_STANDARDS,
   evaluationTone,
-  interactionRateTone,
   type EvaluationStandards,
   type EvaluationTone,
 } from "@/lib/evaluation-standards";
 import { loadEvaluationSettings } from "@/lib/evaluation-standards-store";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { interactionRate } from "@/lib/video-metrics";
 import { sendFeishuWebhook, type FeishuWebhookResult } from "@/lib/飞书webhook";
-import type { VideoSubmitValidationMetrics } from "./validation";
+import {
+  buildFeishuPaperCardSvg,
+  hasFeishuAppCredentials,
+  renderFeishuPaperCardPng,
+  uploadFeishuCardImage,
+  type FeishuPaperCardModel,
+} from "./feishu-report-card-image";
+import {
+  loadCreatorRolesFromIds,
+  loadRecentAccountPlayBaseline,
+  type FeishuAccountBaseline,
+  type FeishuCreatorRoles,
+} from "./feishu-report-context";
+import {
+  buildFeishuPaperCardModel,
+  buildFeishuPaperImageCard,
+  buildTitleMarkdown,
+  computeNetFollowerGain,
+  escapeFeishuMarkdown,
+  formatNetFollowerGain,
+  formatRetentionAchievement,
+  formatSubmissionMetric,
+  formatSubmissionReportDate,
+  formatSubmissionShanghaiTime,
+  hasFiniteMetric,
+  markdownBlock,
+  type FeishuSubmissionNotice,
+} from "./feishu-report-format";
 
-export type FeishuSubmissionNotice = {
-  submitter: string | null | undefined;
-  teamId?: string | null | undefined;
-  reportDate?: string | null | undefined;
-  videoTitle: string | null | undefined;
-  videoUrl?: string | null | undefined;
-  topicTag?: string | null | undefined;
-  publishedAt: string | null | undefined;
-  submittedAt: string;
-  standards?: EvaluationStandards;
-  metrics: Pick<VideoSubmitValidationMetrics,
-    | "play_count"
-    | "likes"
-    | "comments"
-    | "shares"
-    | "favorites"
-    | "follower_gain"
-    | "follower_loss"
-    | "avg_play_duration"
-    | "avg_play_ratio"
-    | "bounce_rate_2s"
-    | "completion_rate_5s"
-    | "completion_rate"
-  >;
+export {
+  buildFeishuPaperCardModel,
+  buildFeishuPaperCardSvg,
+  buildFeishuPaperImageCard,
+  computeNetFollowerGain,
+  formatNetFollowerGain,
+  formatRetentionAchievement,
+  formatSubmissionMetric,
+  formatSubmissionReportDate,
+  formatSubmissionShanghaiTime,
+  type FeishuSubmissionNotice,
 };
 
 export type FeishuSubmissionNoticeDeps = {
   send?: typeof sendFeishuWebhook;
   loadStandards?: (teamId: string) => Promise<EvaluationStandards>;
+  loadCreatorRoles?: (input: FeishuSubmissionNotice) => Promise<FeishuCreatorRoles | null>;
+  loadAccountBaseline?: (input: FeishuSubmissionNotice) => Promise<FeishuAccountBaseline | null>;
+  renderCardPng?: (model: FeishuPaperCardModel) => Promise<Buffer>;
+  uploadImage?: (pngBuffer: Buffer) => Promise<string | null>;
   logError?: (...args: unknown[]) => void;
 };
 
@@ -67,100 +80,6 @@ export function scheduleFirstDailyReportNotice(
   }
 }
 
-function escapeMarkdown(value: string) {
-  return value.replace(/[\\`*_{}\[\]()#+.!|<>~-]/g, "\\$&");
-}
-
-function displayText(value: string | null | undefined) {
-  const text = typeof value === "string" ? value.trim() : "";
-  return text ? escapeMarkdown(text) : "-";
-}
-
-export function formatSubmissionMetric(value: number | null | undefined, suffix = "") {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "-";
-  return `${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value)}${suffix}`;
-}
-
-export function formatNetFollowerGain(value: number | null | undefined) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "-";
-  const formatted = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value);
-  return value > 0 ? `+${formatted}` : formatted;
-}
-
-export function formatRetentionAchievement(value: number | null | undefined) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "-";
-  return `${Math.round(value)}%`;
-}
-
-export function computeNetFollowerGain(
-  metrics: Pick<FeishuSubmissionNotice["metrics"], "follower_gain" | "follower_loss">,
-): number | null {
-  if (typeof metrics.follower_gain !== "number" || !Number.isFinite(metrics.follower_gain)) return null;
-  const loss = typeof metrics.follower_loss === "number" && Number.isFinite(metrics.follower_loss)
-    ? metrics.follower_loss
-    : 0;
-  return metrics.follower_gain - loss;
-}
-
-export function formatSubmissionReportDate(
-  reportDate: string | null | undefined,
-  publishedAt: string | null | undefined,
-): string {
-  const dateOnlyMatch = typeof reportDate === "string" ? /^\d{4}-(\d{2})-(\d{2})$/.exec(reportDate.trim()) : null;
-  if (dateOnlyMatch) return `${dateOnlyMatch[1]}-${dateOnlyMatch[2]}`;
-  if (!publishedAt) return "-";
-  const date = new Date(publishedAt);
-  if (!Number.isFinite(date.getTime())) return "-";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: SHANGHAI_TIME_ZONE,
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const month = parts.find((item) => item.type === "month")?.value;
-  const day = parts.find((item) => item.type === "day")?.value;
-  return month && day ? `${month}-${day}` : "-";
-}
-
-export function formatSubmissionShanghaiTime(value: string | null | undefined) {
-  if (!value) return "未识别";
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "未识别";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: SHANGHAI_TIME_ZONE,
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "-";
-  return `${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
-}
-
-function normalizeHttpUrl(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    return parsed.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
-  } catch {
-    return null;
-  }
-}
-
-function buildTitleMarkdown(videoTitle: string | null | undefined, videoUrl: string | null | undefined): string {
-  const escapedTitle = displayText(videoTitle);
-  if (escapedTitle === "-") return "**-**";
-  const safeUrl = normalizeHttpUrl(videoUrl);
-  return safeUrl ? `[**《${escapedTitle}》**](${safeUrl})` : `**《${escapedTitle}》**`;
-}
-
-function hasFiniteMetric(value: number | null | undefined): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
 function buildHeaderTitleLine(
   videoTitle: string | null | undefined,
   videoUrl: string | null | undefined,
@@ -174,36 +93,26 @@ function buildHeaderTitleLine(
   parts.push(buildTitleMarkdown(videoTitle, videoUrl));
   const trimmedTopic = typeof topicTag === "string" ? topicTag.trim() : "";
   if (trimmedTopic) {
-    parts.push(`<text_tag color='neutral'>${escapeMarkdown(trimmedTopic)}</text_tag>`);
+    parts.push(`<text_tag color='neutral'>${escapeFeishuMarkdown(trimmedTopic)}</text_tag>`);
   }
   return parts.join(" ");
 }
 
 function buildAuthorMetaLine(
-  submitter: string | null | undefined,
-  publishedAt: string | null | undefined,
+  creditsText: string,
+  accountName: string | null,
+  publishedTimeText: string,
   missingRetention: boolean,
 ): string {
+  const accountPart = accountName ? `·  @${escapeFeishuMarkdown(accountName)}  ` : "";
   const suffix = missingRetention ? "  ·  留存未录" : "";
-  return `**${displayText(submitter)}**  <font color='grey'>·  发布 ${formatSubmissionShanghaiTime(publishedAt)}${suffix}</font>`;
+  return `**${escapeFeishuMarkdown(creditsText)}**  <font color='grey'>${accountPart}·  发布 ${publishedTimeText}${suffix}</font>`;
 }
 
 function formatTonedValue(value: string, tone: EvaluationTone): string {
   if (value === "-" || tone === "normal") return `**${value}**`;
   const color = tone === "good" ? "red" : "green";
   return `<font color='${color}'>**${value}**</font>`;
-}
-
-function markdownBlock(
-  content: string,
-  textSize: "heading" | "normal" | "notation" = "normal",
-) {
-  return {
-    tag: "markdown" as const,
-    text_size: textSize,
-    margin: "0px" as const,
-    content,
-  };
 }
 
 function heroColumn(label: string, value: string, tone: EvaluationTone = "normal") {
@@ -247,47 +156,20 @@ function metricColumnSet(
   };
 }
 
+/**
+ * 原生 JSON 2.0 兜底卡片：当未配置飞书应用凭证或图片上传异常时自动回退使用，确保播报永不丢失。
+ */
 export function buildFeishuSubmissionCard(input: FeishuSubmissionNotice) {
   const standards = input.standards ?? DEFAULT_EVALUATION_STANDARDS;
   const metrics = input.metrics;
-  const netFollowerGain = computeNetFollowerGain(metrics);
-  const rawInteractionRate = interactionRate(metrics);
-  const interactionRateText = formatSubmissionMetric(
-    rawInteractionRate === null ? null : rawInteractionRate * 100,
-    "%",
-  );
-  const quality = buildWorkContentQualityFromMetrics(
-    {
-      videoId: "feishu-notice",
-      snapshot: {
-        playCount: metrics.play_count ?? null,
-        likes: metrics.likes ?? null,
-        comments: metrics.comments ?? null,
-        shares: metrics.shares ?? null,
-        favorites: metrics.favorites ?? null,
-        avgPlayDuration: metrics.avg_play_duration ?? null,
-        avgPlayRatio: typeof metrics.avg_play_ratio === "number" && Number.isFinite(metrics.avg_play_ratio)
-          ? metrics.avg_play_ratio / 100
-          : null,
-        bounceRate2s: metrics.bounce_rate_2s ?? null,
-        completionRate5s: metrics.completion_rate_5s ?? null,
-        completionRate: metrics.completion_rate ?? null,
-      },
-    },
-    {
-      state: "ready",
-      // gate:transient-map 单条卡片构造期临时单元素 Map，函数返回即释放，非进程缓存
-      tags: new Map([["feishu-notice", input.topicTag ?? null]]),
-    },
-    standards,
-  );
-  const retentionAchievementText = formatRetentionAchievement(quality.contentAchievement);
-  const hasRetentionDetails =
+  const model = buildFeishuPaperCardModel(input);
+  const retentionAchievementText = formatRetentionAchievement(model.retentionAchievement);
+  const hasFourRetentionCols =
     hasFiniteMetric(metrics.bounce_rate_2s)
     || hasFiniteMetric(metrics.completion_rate_5s)
     || hasFiniteMetric(metrics.avg_play_duration)
     || hasFiniteMetric(metrics.completion_rate);
-  const missingRetention = !hasRetentionDetails && quality.contentAchievement === null;
+  const legacyMissingRetention = !hasFourRetentionCols && model.retentionAchievement === null;
 
   const elements: Array<
     | ReturnType<typeof markdownBlock>
@@ -295,38 +177,34 @@ export function buildFeishuSubmissionCard(input: FeishuSubmissionNotice) {
     | { tag: "hr"; margin: "0px" }
   > = [
     markdownBlock(
-      buildHeaderTitleLine(input.videoTitle, input.videoUrl, quality.overallGrade, input.topicTag),
+      buildHeaderTitleLine(input.videoTitle, input.videoUrl, model.grade, input.topicTag),
       "normal",
     ),
     markdownBlock(
-      buildAuthorMetaLine(input.submitter, input.publishedAt, missingRetention),
+      buildAuthorMetaLine(model.creditsText, model.accountName, model.publishedTimeText, legacyMissingRetention),
       "notation",
     ),
     metricColumnSet(
       [
-        heroColumn("播放量", formatSubmissionMetric(metrics.play_count)),
-        heroColumn("净涨粉", formatNetFollowerGain(netFollowerGain)),
-        heroColumn("互动率", interactionRateText, interactionRateTone(rawInteractionRate, metrics.play_count, standards)),
-        heroColumn(
-          "留存达成",
-          retentionAchievementText,
-          contentAchievementTone(quality.contentAchievement, metrics.play_count, standards.minPlayCount),
-        ),
+        heroColumn("播放量", model.playCountText),
+        heroColumn("净涨粉", model.netFollowerText),
+        heroColumn("互动率", model.interactionRateText, model.interactionTone),
+        heroColumn("留存达成", retentionAchievementText, model.retentionTone),
       ],
       "grey",
     ),
     metricColumnSet(
       [
-        metricColumn("点赞", formatSubmissionMetric(metrics.likes)),
-        metricColumn("评论", formatSubmissionMetric(metrics.comments)),
-        metricColumn("分享", formatSubmissionMetric(metrics.shares)),
-        metricColumn("收藏", formatSubmissionMetric(metrics.favorites)),
+        metricColumn("点赞", model.likesText),
+        metricColumn("评论", model.commentsText),
+        metricColumn("分享", model.sharesText),
+        metricColumn("收藏", model.favoritesText),
       ],
       "default",
     ),
   ];
 
-  if (hasRetentionDetails) {
+  if (hasFourRetentionCols) {
     elements.push(
       { tag: "hr" as const, margin: "0px" as const },
       metricColumnSet(
@@ -377,11 +255,49 @@ async function resolveNoticeStandards(
   }
 }
 
-/**
- * 飞书播报是提交成功后的非核心副作用：任何异常都只能记录，不能回到提交请求。
- * 发送器本身不会抛错，这里的 catch 仍保留作最后一道边界保护，避免替换发送器时
- * 意外产生未处理 rejection。
- */
+async function resolveNoticeEnrichment(
+  input: FeishuSubmissionNotice,
+  deps: FeishuSubmissionNoticeDeps,
+): Promise<{
+  creatorRoles: FeishuCreatorRoles | null;
+  accountBaseline: FeishuAccountBaseline | null;
+}> {
+  const resolveRoles = async (): Promise<FeishuCreatorRoles | null> => {
+    if (input.creatorRoles !== undefined) return input.creatorRoles;
+    try {
+      if (deps.loadCreatorRoles) return await deps.loadCreatorRoles(input);
+      if (!input.roleUserIds) return null;
+      return await loadCreatorRolesFromIds(
+        createAdminClient(),
+        input.submitter,
+        input.submitterUserId,
+        input.roleUserIds,
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  const resolveBaseline = async (): Promise<FeishuAccountBaseline | null> => {
+    if (input.accountBaseline !== undefined) return input.accountBaseline;
+    try {
+      if (deps.loadAccountBaseline) return await deps.loadAccountBaseline(input);
+      if (!input.accountId) return null;
+      return await loadRecentAccountPlayBaseline(
+        createAdminClient(),
+        input.accountId,
+        input.videoId,
+        input.metrics.play_count,
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  const [creatorRoles, accountBaseline] = await Promise.all([resolveRoles(), resolveBaseline()]);
+  return { creatorRoles, accountBaseline };
+}
+
 export async function dispatchFeishuSubmissionNotice(
   input: FeishuSubmissionNotice,
   deps: FeishuSubmissionNoticeDeps = {},
@@ -398,8 +314,49 @@ export async function dispatchFeishuSubmissionNotice(
       });
       return { ok: false, reason: "not_configured" };
     }
+
+    const needsEnrichment =
+      input.creatorRoles !== undefined
+      || input.accountBaseline !== undefined
+      || Boolean(deps.loadCreatorRoles)
+      || Boolean(deps.loadAccountBaseline)
+      || Boolean(input.roleUserIds)
+      || Boolean(input.accountId);
+
     const standards = await resolveNoticeStandards(input, deps, safeLogError);
-    const result = await (deps.send ?? sendFeishuWebhook)(buildFeishuSubmissionCard({ ...input, standards }));
+    const enrichment = needsEnrichment
+      ? await resolveNoticeEnrichment(input, deps)
+      : { creatorRoles: null, accountBaseline: null };
+
+    const enrichedInput: FeishuSubmissionNotice = {
+      ...input,
+      standards,
+      creatorRoles: enrichment.creatorRoles,
+      accountBaseline: enrichment.accountBaseline,
+    };
+
+    let payload: unknown = null;
+    const canUploadImage = Boolean(deps.uploadImage) || (!deps.send && hasFeishuAppCredentials());
+    if (canUploadImage) {
+      try {
+        const model = buildFeishuPaperCardModel(enrichedInput);
+        const pngBuffer = await (deps.renderCardPng ?? renderFeishuPaperCardPng)(model);
+        const imageKey = await (deps.uploadImage ?? uploadFeishuCardImage)(pngBuffer);
+        if (imageKey) {
+          payload = buildFeishuPaperImageCard(enrichedInput, imageKey);
+        } else {
+          safeLogError("[video-submit] 飞书图卡上传未返回 image_key，已回退原生卡片");
+        }
+      } catch {
+        safeLogError("[video-submit] 飞书图卡渲染或上传失败，已回退原生卡片");
+      }
+    }
+
+    if (!payload) {
+      payload = buildFeishuSubmissionCard(enrichedInput);
+    }
+
+    const result = await (deps.send ?? sendFeishuWebhook)(payload);
     if (!result.ok) {
       safeLogError("[video-submit] 作品日报飞书播报失败", {
         reason: result.reason,

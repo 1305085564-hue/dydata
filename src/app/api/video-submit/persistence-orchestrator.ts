@@ -1,11 +1,13 @@
 import type { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { MutationObservation } from "@/lib/observed-mutation-result";
+import { getSiteOrigin } from "@/lib/csrf";
 import { consumeApprovedAppealPayload } from "./appeal-consumption";
 import { scheduleFirstDailyReportNotice } from "./feishu-report-notice";
 import { completeWritingOnSubmission } from "./topic-association";
 import { buildManualTagPayload } from "./tag-payload";
 import { persistSubmissionTags } from "./persist";
+import { resolveSubmissionRoleUserIds } from "./validation";
 import {
   EDIT_BINDING_REPORT_SELECT,
   EDIT_BINDING_SNAPSHOT_SELECT,
@@ -222,11 +224,20 @@ export async function finalizeVideoSubmission(input: {
 
   scheduleFirstDailyReportNotice(existingReport, {
     submitter,
+    submitterUserId: userId,
+    roleUserIds: resolveSubmissionRoleUserIds(normalized, userId),
     teamId,
+    accountId: normalized.account_id,
+    accountName,
+    videoId: persistedVideo.id,
+    siteOrigin: getSiteOrigin(),
     reportDate: persistedReport.report_date,
     videoTitle: persistedVideo.video_title ?? normalized.video_title,
     videoUrl: persistedVideo.video_url ?? normalized.video_url,
     topicTag: normalized.topic_tag,
+    anomalyStatus: normalized.anomaly_status,
+    punishType: normalized.punish_type,
+    postReviewReason: postReviewTrigger?.reason ?? null,
     publishedAt: persistedVideo.published_at ?? normalized.published_at,
     submittedAt: nowIso,
     metrics: normalized.metrics,
