@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 
 import { runScreenshotOcr } from "./ocr-runner";
+import { parseDurationSeconds } from "./ocr-contract";
 import { AiChannelError } from "@/lib/ai/client";
 
 import {
@@ -256,6 +257,47 @@ test("跳出回看图返回五个 retention_metrics 数字指标", () => {
     },
     confidence: 0.78,
   });
+});
+
+test("parseDurationSeconds 与视觉留存解析兼容超过 1 分钟的分秒与冒号格式", () => {
+  assert.equal(parseDurationSeconds("1分15秒"), 75);
+  assert.equal(parseDurationSeconds("1分 05秒"), 65);
+  assert.equal(parseDurationSeconds("1分15.6秒"), 75.6);
+  assert.equal(parseDurationSeconds("1分15"), 75);
+  assert.equal(parseDurationSeconds("1分"), 60);
+  assert.equal(parseDurationSeconds("1分钟"), 60);
+  assert.equal(parseDurationSeconds("1小时2分3秒"), 3723);
+  assert.equal(parseDurationSeconds("1m15s"), 75);
+  assert.equal(parseDurationSeconds("1min15.5sec"), 75.5);
+  assert.equal(parseDurationSeconds("01:15"), 75);
+  assert.equal(parseDurationSeconds("０１：１５"), 75);
+  assert.equal(parseDurationSeconds("1:02:03"), 3723);
+  assert.equal(parseDurationSeconds("58秒"), 58);
+  assert.equal(parseDurationSeconds(23.6), 23.6);
+  assert.equal(parseDurationSeconds(0), 0);
+
+  assert.equal(parseDurationSeconds("-5"), null);
+  assert.equal(parseDurationSeconds("23.5%"), null);
+  assert.equal(parseDurationSeconds("1:75"), null);
+  assert.equal(parseDurationSeconds("abc"), null);
+  assert.equal(parseDurationSeconds(""), null);
+  assert.equal(parseDurationSeconds(null), null);
+
+  const visionRes = parseRetentionContent(
+    JSON.stringify({
+      recognized: true,
+      retention_metrics: {
+        avg_play_duration: "1分15秒",
+        bounce_rate_2s: "22.92%",
+        completion_rate_5s: "54.14%",
+        completion_rate: "10.22%",
+      },
+      confidence: 0.85,
+    }),
+  );
+  assert.equal(visionRes?.recognized, true);
+  if (!visionRes || !visionRes.recognized) throw new Error("expected recognized");
+  assert.equal(visionRes.retention_metrics.avg_play_duration, 75);
 });
 
 test("OCR 平均播放占比按 0–100 百分数保留 23.02、0 和空值语义", () => {

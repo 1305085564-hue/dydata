@@ -218,6 +218,57 @@ test("retention 页转换与单项低置信度强制转人工", () => {
   assert.equal(oneLow.requires_manual_confirmation, true);
 });
 
+test("CLAIRIC_FIELDS_V2.retention.avg_play_duration 按文本原样读取并准确换算超过 1 分钟的均播时长", () => {
+  const durationSpec = CLAIRIC_FIELDS_V2.retention.avg_play_duration;
+  assert.equal(durationSpec.type, "text");
+  assert.match(durationSpec.instructions, /1分15秒/);
+
+  const samples: Array<[string, number]> = [
+    ["1分15秒", 75],
+    ["1分 15.5秒", 75.5],
+    ["1分钟", 60],
+    ["01:15", 75],
+    ["1m15s", 75],
+    ["58秒", 58],
+  ];
+
+  for (const [rawText, expectedSeconds] of samples) {
+    const res = convertClairicAnswersToResponse(
+      {
+        avg_play_duration: { value: rawText, confidence: 0.95, p_null: 0.01 },
+        avg_play_ratio: { value: 65.4, confidence: 0.91, p_null: 0.01 },
+        bounce_rate_2s: { value: 41.2, confidence: 0.94, p_null: 0.01 },
+        completion_rate_5s: { value: 52.1, confidence: 0.92, p_null: 0.01 },
+        completion_rate: { value: 18.5, confidence: 0.93, p_null: 0.01 },
+      },
+      "retention",
+    );
+    assert.equal(res.slot_status, "confirmed", `样本 ${rawText} 应自动 confirmed`);
+    assert.equal(
+      (res.recognized_fields?.retention_metrics as { avg_play_duration: number | null })?.avg_play_duration,
+      expectedSeconds,
+      `样本 ${rawText} 应换算为 ${expectedSeconds}s`,
+    );
+  }
+
+  const unparseable = convertClairicAnswersToResponse(
+    {
+      avg_play_duration: { value: "约一分钟", confidence: 0.95, p_null: 0.01 },
+      avg_play_ratio: { value: 65.4, confidence: 0.95, p_null: 0.01 },
+      bounce_rate_2s: { value: 41.2, confidence: 0.95, p_null: 0.01 },
+      completion_rate_5s: { value: 52.1, confidence: 0.95, p_null: 0.01 },
+      completion_rate: { value: 18.5, confidence: 0.95, p_null: 0.01 },
+    },
+    "retention",
+  );
+  assert.equal(unparseable.slot_status, "pending_confirm");
+  assert.equal(unparseable.requires_manual_confirmation, true);
+  assert.equal(
+    (unparseable.recognized_fields?.retention_metrics as { avg_play_duration: number | null })?.avg_play_duration,
+    null,
+  );
+});
+
 test("runClairicOcrAttempt 将显式凭据透传给 callClairicOcr 并在全空时返回 failed/LOW_CONFIDENCE", async () => {
   let seenBaseUrl = "";
   let seenApiKey = "";

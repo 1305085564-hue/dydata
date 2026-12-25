@@ -54,7 +54,7 @@ function buildRetentionPrompt(): string {
     "字段固定为 recognized、video_title、retention_metrics、confidence。",
     "video_title 只保留作品主标题，去掉标题中或标题末尾的 #话题、话题词和话题标签；无法确定时返回 null。",
     "retention_metrics 必须包含 avg_play_duration、avg_play_ratio、bounce_rate_2s、completion_rate_5s、completion_rate。",
-    "avg_play_duration 返回秒数纯数字，不要带‘秒’。",
+    "avg_play_duration 返回平均播放时长，优先换算为总秒数纯数字（例如 1分15秒 返回 75，58秒 返回 58），也可原样返回带分秒的原文（如 \"1分15秒\"），切勿漏掉前面的分钟数。",
     "avg_play_ratio、bounce_rate_2s、completion_rate_5s、completion_rate 返回 0-100 的百分比纯数字，不要带‘%’。",
     "无法确定的字段返回 null。",
     "无法识别时返回 { recognized:false, reason:'...' }。",

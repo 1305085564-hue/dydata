@@ -15,6 +15,7 @@ import {
 } from "@/lib/clairic-ocr";
 import {
   buildNoTextFailedResponse,
+  parseDurationSeconds,
   type ConfidenceLevel,
   type ParsedOcrResult,
   type ParsedScreenshotResponse,
@@ -77,9 +78,9 @@ export const CLAIRIC_FIELDS_V2: Record<ScreenshotType, Record<string, ClairicFie
   retention: {
     video_title: { type: "text", instructions: VIDEO_TITLE_INSTRUCTIONS },
     avg_play_duration: {
-      type: "number",
-      decimals: 1,
-      instructions: "平均播放时长，只要秒数纯数字，不带『秒』；本页没有就返回 null",
+      type: "text",
+      instructions:
+        "留存页『平均播放时长』这一格的原始文字，完整保留分和秒（例如 1分15秒、58秒、01:15），不要丢掉『X分』也不要自行换算；本页没有就返回 null",
     },
     avg_play_ratio: {
       type: "number",
@@ -218,11 +219,11 @@ type EvaluatedField = { value: number | null; level: ConfidenceLevel; score: num
 
 function evaluateNumericField(
   answer: ClairicAnswer | undefined,
-  opts: { integer?: boolean; min?: number; max?: number } = {},
+  opts: { integer?: boolean; min?: number; max?: number; parse?: (raw: unknown) => number | null } = {},
 ): EvaluatedField {
   const raw = extractAnswerValue(answer);
   const rawWasNonBlank = !isBlankValue(raw);
-  const value = normalizeClairicNumber(raw, opts);
+  const value = opts.parse ? opts.parse(raw) : normalizeClairicNumber(raw, opts);
   const conf = readNumberOrNull(answer?.confidence);
   const pNull = readNumberOrNull(answer?.p_null);
 
@@ -278,7 +279,7 @@ export function convertClairicAnswersToResponse(
   const { publishedAt, alert: pubAlert } = evaluatePublishedAtField(answers.published_at_text);
 
   if (screenshotType === "retention") {
-    const avgPlayDuration = evaluateNumericField(answers.avg_play_duration, { min: 0 });
+    const avgPlayDuration = evaluateNumericField(answers.avg_play_duration, { parse: parseDurationSeconds });
     const avgPlayRatio = evaluateNumericField(answers.avg_play_ratio, { min: 0, max: 100 });
     const bounceRate2s = evaluateNumericField(answers.bounce_rate_2s, { min: 0, max: 100 });
     const completionRate5s = evaluateNumericField(answers.completion_rate_5s, { min: 0, max: 100 });
